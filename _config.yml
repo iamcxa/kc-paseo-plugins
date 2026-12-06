@@ -37,4 +37,5 @@ exclude:
   - project-env/paseo-plugin.json
   - project-env/tsconfig.json
   - spacedock-bridge
+  - spacedock-review-inline
   - release-please-config.json
