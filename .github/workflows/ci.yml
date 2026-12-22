@@ -37,10 +37,11 @@ jobs:
           cache-dependency-path: session-credentials/package-lock.json
       - run: npm ci --ignore-scripts
         working-directory: session-credentials
-      - run: npm run check
+      - id: check
+        run: npm run check
         working-directory: session-credentials
       - name: Install into the oldest supported Paseo
         run: node .github/scripts/install-plugin.mjs session-credentials
       - name: Install into the latest Paseo
-        if: success() || failure()
+        if: ${{ !cancelled() && steps.check.outcome == 'success' }}
         run: node .github/scripts/install-plugin.mjs session-credentials latest

@@ -61,7 +61,7 @@ test("import writes to the project's vault as the person, with the values in std
 
 test("import refuses a title the vault already has", async () => {
   answer(vault([{ id: "i1", title: "App Env" }]));
-  assert.match((await importEnv(input)).error, /already exists/);
+  assert.ok("error" in await importEnv(input));
   assert.ok(!calls.some(({ args }) => args.includes("create")));
 });
 

@@ -31,7 +31,7 @@ jobs:
         env:
           PRS: ${{ steps.release.outputs.prs }}
         run: |
-          jq -r '.[].headBranchName' <<< "$PRS" | grep -- '--session-credentials$' | while read -r branch; do
+          jq -r '.[].headBranchName | select(endswith("--session-credentials"))' <<< "$PRS" | while read -r branch; do
             gh workflow run ci.yml --ref "$branch"
           done
       # The registry never picks up a new version of a Git plugin by itself.

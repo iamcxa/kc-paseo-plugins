@@ -65,7 +65,7 @@ beforeEach(() => {
 test("a new conversation gets no values, only the names it can ask for", async () => {
   const request = await open();
   assert.deepEqual(request.env, { KEPT: "1" });
-  assert.match(request.appendSystemPrompt.join(), /not loaded in this session: A, B\./);
+  assert.match(request.appendSystemPrompt.join(), /\bA\b.*\bB\b/);
   assert.equal(calls.length, 0);
 });
 

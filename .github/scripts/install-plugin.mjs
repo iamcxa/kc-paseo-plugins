@@ -25,6 +25,9 @@ const port = await new Promise((resolve, reject) => {
   });
 });
 
+// An interrupted command throws, so the host below is still stopped.
+for (const signal of ["SIGINT", "SIGTERM"]) process.on(signal, () => {});
+
 let started = false;
 try {
   const root = run("git", ["rev-parse", "--show-toplevel"]).trim();
@@ -54,10 +57,11 @@ try {
   }
   process.exitCode = 1;
 } finally {
-  if (started) {
-    try {
-      paseo("daemon", "stop");
-    } catch {}
+  try {
+    if (started) paseo("daemon", "stop");
+    rmSync(work, { recursive: true, force: true });
+  } catch (error) {
+    console.error(`Could not stop the throwaway host in ${home}: ${error.message}`);
+    process.exitCode = 1;
   }
-  rmSync(work, { recursive: true, force: true });
 }

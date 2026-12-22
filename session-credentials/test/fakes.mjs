@@ -1,4 +1,5 @@
-// Import this before any server module. Commands reach `respond`, never the real op, Keychain or approval window.
+// Import this first, then load server modules with `await import()`. A static import would skip the fakes.
+// Commands reach `respond`, never the real op, Keychain or approval window.
 import { registerHooks } from "node:module";
 
 export const calls = [];
