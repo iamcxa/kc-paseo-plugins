@@ -10,7 +10,7 @@ export function answer(handler) {
 }
 
 async function run(file, args, options, input = "") {
-  const call = { file, args, env: options?.env, input };
+  const call = { file, args, env: options?.env, signal: options?.signal, input };
   calls.push(call);
   return { stdout: (await respond(call)) ?? "", stderr: "" };
 }

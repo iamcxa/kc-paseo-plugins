@@ -4,7 +4,7 @@ import { answer, calls } from "./fakes.mjs";
 
 const { importEnv } = await import("../server/env-import.ts");
 const { createJobs } = await import("../server/jobs.ts");
-const { readFields, storeToken } = await import("../server/onepassword.ts");
+const { readFields, storeToken, vaultId, listFields, listAccounts } = await import("../server/onepassword.ts");
 
 const TOKEN = 'ops_new"token';
 const inArguments = (secret) => calls.some(({ args }) => args.join(" ").includes(secret));
@@ -76,4 +76,31 @@ test("a job that fails ends as lost", async () => {
   const job = jobs.start(Promise.reject(new Error("failed")));
   await new Promise(setImmediate);
   assert.deepEqual(jobs.read(job), { result: "lost" });
+});
+
+test("a repeated vault name cannot choose a destination", async () => {
+  answer(({ file }) => file === "/usr/bin/security" ? "ops_saved\n" : JSON.stringify([{ id: "1", name: "dev" }, { id: "2", name: "dev" }]));
+  await assert.rejects(vaultId("team", "dev"));
+});
+
+test("a token that cannot fit in a Keychain command is not saved", async () => {
+  answer(() => '[{"name":"dev"}]');
+  await assert.rejects(storeToken("x".repeat(4096), "ops_valid"));
+  assert.equal(calls.length, 0);
+});
+
+test("notes are not offered as credential fields", async () => {
+  answer(({ file }) => file === "/usr/bin/security" ? "ops_saved\n" : JSON.stringify({ fields: [
+    { label: "Password", reference: "op://dev/app/password" },
+    { label: "Notes", purpose: "NOTES", reference: "op://dev/app/notes" },
+  ] }));
+  assert.deepEqual(await listFields("team", "dev", { id: "i1", title: "app" }), [{ label: "Password", ref: "op://dev/app/password" }]);
+});
+
+test("dismissal and other 1Password failures give different outcomes", async () => {
+  answer(() => { throw new Error("dismissed"); });
+  const dismissed = await listAccounts().catch((error) => error.message);
+  answer(() => { throw new Error("offline"); });
+  const offline = await listAccounts().catch((error) => error.message);
+  assert.notEqual(dismissed, offline);
 });
