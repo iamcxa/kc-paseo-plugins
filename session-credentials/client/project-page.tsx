@@ -3,19 +3,20 @@ import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { Icon, SettingsAction, SettingsCard, SettingsSection } from "@getpaseo/plugin/client/ui";
 import type { Project, Variable } from "../shared/config";
-import { basename, nameError, shortPath, sourceOf } from "../shared/names";
+import { basename, finder, nameError, shortPath, sourceOf } from "../shared/names";
 import { BackLink, Button, Dialog, Field, Note, UndoBar, useSurface } from "./controls";
 import { ConnectionPicker, TokenDialog } from "./connection-dialogs";
 import { EnvImport } from "./env-import";
 import { checkKey, tokenError, useFieldCheck, useToken } from "./queries";
 import { VaultPicker } from "./vault-picker";
 
-/** Identifies a row by its field, so a rename keeps the row and pending actions still find it. */
+/** Identifies a row by its field, so a rename keeps the row. */
 const keyOf = (list: Variable[], index: number) =>
   `${list.slice(0, index).filter((v) => v.ref === list[index].ref).length} ${list[index].ref}`;
-const indexOf = (list: Variable[], key: string) => list.findIndex((_, index) => keyOf(list, index) === key);
 
-type Open = { kind: "connection"; account?: string } | { kind: "token" | "vault" | "env" | "prompt" } | { kind: "replace"; key: string; name: string };
+type Undo = { text: string; revert(variables: Variable[]): Variable[] };
+type Find = ReturnType<typeof finder>;
+type Open = { kind: "connection"; account?: string } | { kind: "token" | "vault" | "env" | "prompt" } | { kind: "replace"; find: Find; name: string };
 
 function VariableRow({ project, variable, first, onRename, onReplace, onRemove }: {
   project: Project;
@@ -79,7 +80,7 @@ function VariableRow({ project, variable, first, onRename, onReplace, onRemove }
 export function ProjectPage({ project, connections, onChange, onAddConnection, onRemove, onBack }: {
   project: Project;
   connections: string[];
-  onChange(update: (project: Project) => Project): void;
+  onChange(update: (project: Project) => Project): Promise<boolean>;
   onAddConnection(name: string): void;
   onRemove(): void;
   onBack(): void;
@@ -87,7 +88,7 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
   const { host, layout, theme: { colors } } = useSurface();
   const connect: Open = { kind: connections.length ? "connection" : "token" };
   const [open, setOpen] = useState<Open | null>(project.serviceAccount && project.vault ? null : connect);
-  const [undo, setUndo] = useState<{ text: string; revert(variables: Variable[]): Variable[] } | null>(null);
+  const [undo, setUndo] = useState<Undo | null>(null);
   const [prompt, setPrompt] = useState(project.prompt);
   const cache = useQueryClient();
   const token = useToken(project.serviceAccount);
@@ -96,30 +97,37 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
   const setVariables = (update: (variables: Variable[]) => Variable[]) =>
     onChange((current) => ({ ...current, variables: update(current.variables) }));
   const add = (added: Variable[]) => {
-    setVariables((before) => [...before, ...added.filter(({ name }) => !before.some((v) => v.name === name))]);
+    void setVariables((before) => [...before, ...added.filter(({ name }) => !before.some((v) => v.name === name))]);
     setUndo(null);
     close();
   };
-  // Edits are queued, so each one finds its variable and records its undo in the list it changes.
-  const rename = (key: string, to: string) => setVariables((list) => {
-    const index = indexOf(list, key);
-    if (index < 0 || list.some((v) => v.name === to)) return list;
+  // Edits are queued, so each one finds its variable in the list it changes. Undo appears once the edit is saved.
+  const edit = async (find: Find, change: (list: Variable[], index: number) => Undo & { list: Variable[] } | null) => {
+    const changed: { undo?: Undo | null } = {};
+    const saved = await setVariables((list) => {
+      const index = find(list);
+      const next = index < 0 ? null : change(list, index);
+      changed.undo = next;
+      return next?.list ?? list;
+    });
+    if (saved && changed.undo) setUndo(changed.undo);
+  };
+  const rename = (find: Find, to: string) => edit(find, (list, index) => {
+    if (list.some((v) => v.name === to)) return null;
     const from = list[index].name;
-    setUndo({
+    return {
+      list: list.with(index, { ...list[index], name: to }),
       text: `Renamed ${from} to ${to}`,
       revert: (now) => now.some((v) => v.name === from) ? now : now.map((v) => v.name === to ? { ...v, name: from } : v),
-    });
-    return list.with(index, { ...list[index], name: to });
+    };
   });
-  const remove = (key: string) => setVariables((list) => {
-    const index = indexOf(list, key);
-    if (index < 0) return list;
+  const remove = (find: Find) => edit(find, (list, index) => {
     const variable = list[index];
-    setUndo({
+    return {
+      list: list.toSpliced(index, 1),
       text: `Removed ${variable.name}`,
       revert: (now) => now.some((v) => v.name === variable.name) ? now : now.toSpliced(index, 0, variable),
-    });
-    return list.toSpliced(index, 1);
+    };
   });
 
   return (
@@ -158,22 +166,25 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
               <View style={{ flex: 1 }}><Note>Name in agent</Note></View>
             </View>
           ) : null}
-          {project.variables.map((variable, index) => (
-            <VariableRow
-              key={keyOf(project.variables, index)}
-              first={index === 0}
-              variable={variable}
-              project={project}
-              onRename={(name) => rename(keyOf(project.variables, index), name)}
-              onReplace={() => setOpen({ kind: "replace", key: keyOf(project.variables, index), name: variable.name })}
-              onRemove={() => remove(keyOf(project.variables, index))}
-            />
-          ))}
+          {project.variables.map((variable, index) => {
+            const find = finder(project.variables, variable);
+            return (
+              <VariableRow
+                key={keyOf(project.variables, index)}
+                first={index === 0}
+                variable={variable}
+                project={project}
+                onRename={(name) => void rename(find, name)}
+                onReplace={() => setOpen({ kind: "replace", find, name: variable.name })}
+                onRemove={() => void remove(find)}
+              />
+            );
+          })}
           {project.variables.length ? null : (
             <View style={{ padding: 16 }}><Note>{ready ? "No variables yet." : "Connect to 1Password to add variables."}</Note></View>
           )}
         </SettingsCard>
-        {undo ? <UndoBar text={undo.text} onUndo={() => { setVariables(undo.revert); setUndo(null); }} /> : null}
+        {undo ? <UndoBar text={undo.text} onUndo={() => { void setVariables(undo.revert); setUndo(null); }} /> : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Note>Changes save automatically. Use Credentials in a conversation to choose what to load.</Note>
@@ -210,7 +221,7 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
           connections={connections}
           serviceAccount={open.account ?? project.serviceAccount}
           vault={project.vault}
-          onPick={(serviceAccount, vault) => { onChange((current) => ({ ...current, serviceAccount, vault })); close(); }}
+          onPick={(serviceAccount, vault) => { void onChange((current) => ({ ...current, serviceAccount, vault })); close(); }}
           onAdd={() => setOpen({ kind: "token" })}
           onClose={close}
         />
@@ -228,7 +239,12 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
           replacing={open.kind === "replace" ? open.name : null}
           onAdd={add}
           onReplace={(ref) => {
-            if (open.kind === "replace") setVariables((before) => before.map((v, index) => keyOf(before, index) === open.key ? { ...v, ref } : v));
+            if (open.kind === "replace") {
+              void setVariables((before) => {
+                const index = open.find(before);
+                return index < 0 ? before : before.with(index, { ...before[index], ref });
+              });
+            }
             setUndo(null);
             close();
           }}
@@ -249,7 +265,7 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
         <Dialog
           title="Default prompt"
           onClose={close}
-          action={{ label: "Save", onPress: () => { onChange((current) => ({ ...current, prompt })); close(); } }}
+          action={{ label: "Save", onPress: () => { void onChange((current) => ({ ...current, prompt })); close(); } }}
         >
           <Note>Appended to the system prompt of new agents in this project.</Note>
           <Field

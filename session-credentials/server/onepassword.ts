@@ -20,13 +20,12 @@ async function readToken(account: string, signal?: AbortSignal) {
   }
 }
 
+/** The host's own op settings could choose another account, vault, format or Connect server. */
+const cleanEnv = () => Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("OP_")));
+
 async function op(token: string, args: string[], signal?: AbortSignal) {
-  const env: NodeJS.ProcessEnv = { ...process.env, OP_SERVICE_ACCOUNT_TOKEN: token };
-  // Connect configuration takes precedence over a service account in the CLI.
-  delete env.OP_CONNECT_HOST;
-  delete env.OP_CONNECT_TOKEN;
   const { stdout } = await execCommand(OP, args, {
-    ...limits, signal, env,
+    ...limits, signal, env: { ...cleanEnv(), OP_SERVICE_ACCOUNT_TOKEN: token },
   });
   return stdout;
 }
@@ -130,10 +129,9 @@ export async function readFields(account: string, variables: Variable[], signal?
 
 /** Runs op as the signed-in person. 1Password asks them to approve on this Mac. */
 function personalOp(args: string[], input = ""): Promise<string> {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("OP_")));
   return new Promise((resolve, reject) => {
     // op ignores Node's socket stdin and only reads a real pipe. exec keeps op as the process the timeout stops.
-    const child = execFile("/bin/bash", ["-c", 'exec "$0" "$@" < <(/bin/cat)', OP, ...args], { ...limits, timeout: 120_000, env }, (error, stdout, stderr) => {
+    const child = execFile("/bin/bash", ["-c", 'exec "$0" "$@" < <(/bin/cat)', OP, ...args], { ...limits, timeout: 120_000, env: cleanEnv() }, (error, stdout, stderr) => {
       if (!error) resolve(stdout);
       else if (/dismissed|denied|cancel/i.test(stderr)) reject(new Error("The 1Password request was dismissed. Nothing was saved."));
       else if (/vault/i.test(stderr)) reject(new Error("This 1Password account cannot save to the project's vault."));
@@ -156,7 +154,14 @@ export async function createItem(accountId: string, vault: { id: string; name: s
     category: "SECURE_NOTE",
     fields: entries.map(({ name, value }) => ({ id: name, label: name, type: "CONCEALED", value })),
   }));
+  let fields: ItemField[] = [];
+  try {
+    fields = JSON.parse(saved).fields ?? [];
+  } catch {
+    // The item is saved. The error would quote op's output, which contains the values.
+  }
   // 1Password's own references also work for vault names that a reference cannot contain.
-  const references = new Map((JSON.parse(saved).fields as ItemField[] | undefined)?.map(({ label, reference }) => [label, reference]));
-  return entries.map(({ name }) => ({ name, ref: references.get(name) ?? `op://${vault.name}/${title}/${name}` }));
+  return entries.map(({ name }) => ({
+    name, ref: fields.find(({ label }) => label === name)?.reference ?? `op://${vault.name}/${title}/${name}`,
+  }));
 }

@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
-import { importStatus, itemTitle, listAccounts, type Project, startImport, type Variable } from "../shared/config";
+import { type ImportResult, importStatus, itemTitle, listAccounts, type Project, startImport, type Variable } from "../shared/config";
 import { type EnvEntry, parseEnv } from "../shared/env";
 import { basename, nameError } from "../shared/names";
 import { Choice, Dialog, Field, Note, useSurface } from "./controls";
@@ -21,7 +21,7 @@ export function EnvImport({ project, onImported, onClose }: {
   const [accountId, setAccountId] = useState("");
   const [title, setTitle] = useState(`${basename(project.root)} .env`);
   const accounts = useRpc(listAccounts);
-  const { start, failed, result, running } = useJob(useRpc(startImport), useRpc(importStatus));
+  const begin = useRpc(startImport);
   const delivered = useRef(false);
 
   const accountList = useQuery({
@@ -33,6 +33,12 @@ export function EnvImport({ project, onImported, onClose }: {
   const account = accountId || (accountList.data?.accounts.length === 1 ? accountList.data.accounts[0].id : "");
   const reasonFor = ({ name, value }: EnvEntry) => value ? nameError(name, project.variables.map((v) => v.name)) : "no value";
   const chosen = (entries ?? []).filter((entry) => !reasonFor(entry) && !skipped.includes(entry.name));
+
+  // The values stay out of the mutation's input, which the query cache would show.
+  const { start, failed, result, running } = useJob<void, ImportResult>(
+    () => begin({ accountId: account, serviceAccount, vault, title: title.trim(), entries: chosen }),
+    useRpc(importStatus),
+  );
 
   useEffect(() => {
     if (!result || "error" in result || delivered.current) return;
@@ -73,7 +79,7 @@ export function EnvImport({ project, onImported, onClose }: {
     );
   }
 
-  const problem = failed ? "Could not start the import." : result && "error" in result ? result.error : null;
+  const problem = failed ? "Could not confirm the import. Check 1Password before trying again." : result && "error" in result ? result.error : null;
   const badTitle = !itemTitle.safeParse(title.trim()).success;
   return (
     <Dialog
@@ -82,7 +88,7 @@ export function EnvImport({ project, onImported, onClose }: {
       action={{
         label: `Save ${chosen.length} to 1Password`,
         disabled: !chosen.length || !account || badTitle,
-        onPress: () => start({ accountId: account, serviceAccount, vault, title: title.trim(), entries: chosen }),
+        onPress: () => start(),
       }}
     >
       {problem ? <Note danger>{problem}</Note> : null}

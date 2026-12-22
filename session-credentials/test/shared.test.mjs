@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { parseEnv } from "../shared/env.ts";
-import { defaultName, nameError, sourceOf } from "../shared/names.ts";
+import { defaultName, finder, nameError, sourceOf } from "../shared/names.ts";
 
 test("parseEnv reads quotes, comments, exports and multiline values", () => {
   const text = [
@@ -34,4 +34,14 @@ test("nameError refuses bad, reserved and used names", () => {
 
 test("sourceOf hides the vault and section", () => {
   assert.deepEqual(sourceOf("op://dev/netlify/Section_x/TOKEN"), { item: "netlify", field: "TOKEN" });
+});
+
+test("finder follows a queued rename, and never lands on another variable of the same field", () => {
+  const [first, second, other] = ["FIRST", "SECOND", "OTHER"].map((name) => ({ name, ref: name === "OTHER" ? "op://dev/app/B" : "op://dev/app/A" }));
+  const shown = [first, second, other];
+  const find = finder(shown, first);
+  assert.equal(find(shown), 0);
+  assert.equal(find([other, second, { ...first, name: "RENAMED" }]), 2);
+  assert.equal(find([second, other]), -1);
+  assert.equal(finder(shown, second)([second, other]), 0);
 });

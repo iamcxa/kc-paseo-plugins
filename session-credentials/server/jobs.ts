@@ -7,13 +7,13 @@ export function createJobs<Result>(lost: Result) {
     start(run: Promise<Result>) {
       const id = randomUUID();
       jobs.set(id, null);
-      void run.then((result) => {
+      void run.catch(() => lost).then((result) => {
         jobs.set(id, result);
         setTimeout(() => jobs.delete(id), 10 * 60_000).unref();
       });
       return { id };
     },
-    /** The result is `null` while running, and `lost` after a plugin restart. */
+    /** The result is `null` while running, and `lost` after a failure or a plugin restart. */
     read({ id }: { id: string }) {
       const result = jobs.get(id);
       return { result: result === undefined ? lost : result };
