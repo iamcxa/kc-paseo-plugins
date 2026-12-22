@@ -127,7 +127,8 @@ export async function resolveProject(project: Project, signal?: AbortSignal) {
 function personalOp(args: string[], input = ""): Promise<string> {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("OP_")));
   return new Promise((resolve, reject) => {
-    const child = execFile(OP, args, { ...limits, timeout: 120_000, env }, (error, stdout, stderr) => {
+    // op ignores Node's socket stdin and only reads a real pipe. exec keeps op as the process the timeout stops.
+    const child = execFile("/bin/bash", ["-c", 'exec "$0" "$@" < <(/bin/cat)', OP, ...args], { ...limits, timeout: 120_000, env }, (error, stdout, stderr) => {
       if (!error) resolve(stdout);
       else if (/dismissed|denied|cancel/i.test(stderr)) reject(new Error("The 1Password request was dismissed. Nothing was saved."));
       else if (/vault/i.test(stderr)) reject(new Error("This 1Password account cannot save to the project's vault."));
