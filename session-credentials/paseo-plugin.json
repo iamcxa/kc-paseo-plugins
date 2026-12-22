@@ -7,7 +7,7 @@
     "assets/hero.png",
     "assets/quick-start.png",
     "assets/project-settings.png",
-    "assets/session-credentials.png"
+    "assets/approval.png"
   ],
   "requirements": {
     "paseo": ">=0.21.1"

@@ -1,6 +1,6 @@
 Map 1Password fields to environment variables and choose which ones each Paseo conversation loads.
 
-Open **Credentials**, choose the variables you need, then select **Apply and reload**. Adding credentials requires approval on the host. Clear a checkbox and apply again to remove a credential from the reloaded agent. New conversations and subagents start without grants. Grants reset when the plugin reloads.
+Open **Credentials**, choose the variables you need, then select **Apply and reload**. A Session Credentials window on the Mac running Paseo names the conversation, the project and each 1Password field. Only **Allow** loads them; no answer within two minutes counts as a refusal. Clear a checkbox and apply again to remove a credential from the reloaded agent. New conversations and subagents start without grants. Grants reset when the plugin reloads.
 
 ## Setup
 

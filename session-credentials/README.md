@@ -6,20 +6,20 @@ Map 1Password fields to environment variables and choose which ones each Paseo c
 
 Open **Settings → Plugins → Session Credentials** to set up a project. Use **Credentials** in a conversation to choose what to load. See [the plugin overview](OVERVIEW.md) for requirements and data access.
 
-![Quick start. Map a field in Settings, select it in the conversation, then approve and check Loaded.](assets/quick-start.png)
+![Quick start. Add fields from 1Password in Settings, select what the conversation needs, then approve on your Mac.](assets/quick-start.png)
 
-## Try the preview
+## Install
 
 Run these commands on the Mac hosting your Paseo daemon. You'll need Paseo 0.21.1 or later, Git and the [1Password CLI](https://developer.1password.com/docs/cli/get-started/). In Paseo, enable plugins for that host under **Settings → Plugins**. Plugins run with the daemon user's permissions.
 
 ```sh
-paseo plugin install git:iamcxa/kc-paseo-plugins:session-credentials --ref preview/session-credentials
+paseo plugin install git:iamcxa/kc-paseo-plugins:session-credentials
 paseo plugin ls session-credentials
 ```
 
 You can also paste this prompt into an agent on the same Paseo host:
 
-> On my macOS Paseo host, check that Paseo is 0.21.1 or later and that Git and `op` are available. Install the Session Credentials preview with `paseo plugin install git:iamcxa/kc-paseo-plugins:session-credentials --ref preview/session-credentials`. Ask me before enabling plugins if the host switch is off. Run `paseo plugin ls session-credentials` and confirm that it says `running`. Point me to **Settings → Plugins → Session Credentials** so I can enter my 1Password service account token and add mappings myself.
+> On my macOS Paseo host, check that Paseo is 0.21.1 or later and that Git and `op` are available. Install Session Credentials with `paseo plugin install git:iamcxa/kc-paseo-plugins:session-credentials`. Ask me before enabling plugins if the host switch is off. Run `paseo plugin ls session-credentials` and confirm that it says `running`. Point me to **Settings → Plugins → Session Credentials** so I can enter my 1Password service account token and add mappings myself.
 
 ## Move from Project environment
 
