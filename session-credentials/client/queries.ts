@@ -46,9 +46,10 @@ export function useJob<Input, Result>(
   poll: (input: { id: string }) => Promise<{ result: Result | null }>,
   beforeResult?: () => Promise<unknown>,
 ) {
-  const start = useMutation({ mutationFn: begin });
+  // The input can hold secrets, so the cache must not outlive the screen.
+  const start = useMutation({ mutationFn: begin, gcTime: 0 });
   const id = start.data?.id ?? "";
-  const { data: result } = useQuery({
+  const { data: result, isError } = useQuery({
     queryKey: ["project-env", "job", id],
     queryFn: async () => {
       const { result } = await poll({ id });
@@ -56,7 +57,8 @@ export function useJob<Input, Result>(
       return result;
     },
     enabled: Boolean(id),
-    refetchInterval: ({ state }) => state.data ? false : 1000,
+    refetchInterval: ({ state }) => state.data || state.status === "error" ? false : 1000,
   });
-  return { start: start.mutate, failed: start.isError, result, running: start.isPending || (Boolean(id) && !result) };
+  const failed = start.isError || isError;
+  return { start: start.mutate, failed, result, running: start.isPending || (Boolean(id) && !result && !failed) };
 }

@@ -21,29 +21,40 @@ const withConnections = (values: Values): Values => ({
   ...values,
   connections: [...new Set([...values.connections, ...values.projects.map((p) => p.serviceAccount)])].filter(Boolean).sort(),
 });
-const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
-
 /** Applies edits one at a time, each to the newest saved document. */
-function useCommit(settings: Settings) {
+function useCommit(settings: Ready) {
   const latest = useRef(settings);
   latest.current = settings;
-  const queue = useRef<Promise<void>>(Promise.resolve());
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
   const toast = useToast();
-  return (update: (values: Values) => Values) => {
-    queue.current = queue.current.then(async () => {
+  /** Saving and reloading settle before the screen shows the new document. */
+  const shows = async (stale: string) => {
+    for (let wait = 0; wait < 40 && latest.current.revision === stale; wait++) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  };
+  return (update: (values: Values) => Values): Promise<boolean> => {
+    const saved = queue.current.then(async () => {
       for (const retry of [true, false]) {
-        const current = latest.current;
-        if (current.status === "ready" && await current.save(update(withConnections(current.values)), current.revision)) {
-          await settled();
-          return;
+        const { values, revision, save, reload } = latest.current;
+        const next = update(withConnections(values));
+        if (JSON.stringify(next) === JSON.stringify(values)) return true;
+        if (await save(next, revision)) {
+          await shows(revision);
+          return true;
         }
         if (retry) {
-          await current.reload();
-          await settled();
+          await reload();
+          await shows(revision);
         }
       }
-      toast.error("Could not save the change. Try again.");
+      return false;
+    }).catch(() => false).then((ok) => {
+      if (!ok) toast.error("Could not save the change. Try again.");
+      return ok;
     });
+    queue.current = saved;
+    return saved;
   };
 }
 
@@ -161,10 +172,11 @@ function Home({ settings }: { settings: Ready }) {
         onAddConnection={addConnection}
         onRemove={() => {
           setMissing(null);
-          commit((values) => {
-            setRemoved(values.projects.find((p) => p.root === current.root) ?? null);
+          let project: Project | undefined;
+          void commit((values) => {
+            project = values.projects.find((p) => p.root === current.root);
             return { ...values, projects: values.projects.filter((p) => p.root !== current.root) };
-          });
+          }).then((saved) => { if (saved) setRemoved(project ?? null); });
           setOpenRoot(null);
         }}
         onBack={() => setOpenRoot(null)}

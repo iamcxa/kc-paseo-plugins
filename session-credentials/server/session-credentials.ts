@@ -69,6 +69,7 @@ export function registerSessionCredentials(
 
     const grant = grants.get(request.agentId);
     const project = await projectFor(request.cwd);
+    if (signal.aborted) return;
     const available = selectable(project);
     const variables = approvedVariables(grant, request.workspaceId ?? "", project, available);
     const budget = new AbortController();

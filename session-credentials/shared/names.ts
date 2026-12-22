@@ -1,3 +1,5 @@
+import type { Variable } from "./config";
+
 export const SHAPE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const UPPER = /^[A-Z_][A-Z0-9_]*$/;
 // 1Password gives these labels to its built-in fields, so they do not identify a secret.
@@ -22,6 +24,16 @@ export function nameError(name: string, taken: readonly string[]): string | null
 export function sourceOf(ref: string): { item: string; field: string } {
   const [, item = "", ...path] = ref.replace(/^op:\/\//, "").split("/");
   return { item, field: path.at(-1) ?? "" };
+}
+
+/** Finds a shown variable in a newer list, where a queued edit may have renamed or removed it. */
+export function finder(shown: readonly Variable[], { name, ref }: Variable) {
+  return (list: readonly Variable[]): number => {
+    const exact = list.findIndex((v) => v.name === name && v.ref === ref);
+    if (exact >= 0) return exact;
+    const renamed = list.filter((v) => v.ref === ref && !shown.some((s) => s.name === v.name));
+    return renamed.length === 1 ? list.indexOf(renamed[0]) : -1;
+  };
 }
 
 export const basename = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
