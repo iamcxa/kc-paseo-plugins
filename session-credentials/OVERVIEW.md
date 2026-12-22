@@ -4,11 +4,16 @@ Open **Credentials**, choose the variables you need, then select **Apply and rel
 
 ## Setup
 
-Use a macOS host with Paseo 0.21.1 or later, Git, the 1Password CLI, and a 1Password service account with vault read access. In **Settings → Plugins → Session Credentials**, save the account token to Keychain and map environment variable names to `op://` field references. A project's registered Git worktrees share its mappings.
+Use a macOS host with Paseo 0.21.1 or later, Git, the 1Password CLI, and a 1Password service account with vault read access. In **Settings → Plugins → Session Credentials**, add a connection (its token is saved in the macOS Keychain), then add a project and choose its vault. A project's registered Git worktrees share its variables.
+
+- **Add from 1Password** lists the vault's items and fields. Each variable starts with the field's name; change **Name in agent** if your tools expect another one.
+- **Import .env** saves pasted values as one new item in the project's vault, then adds the variables. It uses your own 1Password account through the desktop app and asks for your approval, so the service account can stay read-only.
+
+Changes save automatically.
 
 ## Data access
 
-Paseo stores mappings and the optional project prompt, which goes to the agent provider. The daemon passes the Keychain token to the 1Password CLI. **Browse vault** reads one item at a time and displays its field names and **Test** checks whether values can be read. Selected values enter the agent's environment, where the agent and its commands can read and use them.
+Paseo stores mappings and the optional project prompt, which goes to the agent provider. The daemon passes the Keychain token to the 1Password CLI. **Add from 1Password** reads one item at a time and shows only its field names. Opening a project reads each mapped field to check access and shows only the result. **Import .env** sends the pasted values to the 1Password CLI on the host; the plugin does not store them. Selected values enter the agent's environment, where the agent and its commands can read and use them.
 
 The conversation approves what this plugin adds to the agent environment. The service account's vault permissions govern access in 1Password. Processes that run as the same macOS user share that user's operating-system permissions.
 

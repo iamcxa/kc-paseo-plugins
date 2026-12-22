@@ -15,8 +15,9 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "check": "npm run lint && npm run typecheck && node scripts/check-package.mjs",
-    "lint": "biome lint --error-on-warnings ."
+    "check": "npm run lint && npm run typecheck && npm test && node scripts/check-package.mjs",
+    "lint": "biome lint --error-on-warnings .",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"test/*.test.mjs\""
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.11",

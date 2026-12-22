@@ -1,13 +1,13 @@
 import type { PluginClientContext } from "@getpaseo/plugin/client";
 import { SessionCredentialsPill } from "./client/session-credentials";
-import { ProjectEnvSettings } from "./client/settings-screen";
+import { CredentialSettings } from "./client/settings-screen";
 
 export default function contribute(client: PluginClientContext) {
   const removeSettings = client.addSettingsScreen({
     id: "projects",
     title: "Session Credentials",
     icon: "KeyRound",
-    Component: ProjectEnvSettings,
+    Component: CredentialSettings,
   });
   const removeCommand = client.addCommandCenterItem({
     id: "open-settings",

@@ -25,3 +25,16 @@ export async function mainCheckout(cwd: string): Promise<string | null> {
     return null;
   }
 }
+
+/** The distinct main checkouts behind these paths. Paths outside Git are left out. */
+export async function projectRoots(paths: string[]): Promise<string[]> {
+  const roots = new Set<string>();
+  const queue = [...paths];
+  await Promise.all(Array.from({ length: 8 }, async () => {
+    for (let path = queue.pop(); path !== undefined; path = queue.pop()) {
+      const root = await mainCheckout(path);
+      if (root) roots.add(root);
+    }
+  }));
+  return [...roots].sort();
+}

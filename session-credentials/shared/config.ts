@@ -18,11 +18,15 @@ const project = z.object({
 export type Project = z.infer<typeof project>;
 export type Variable = z.infer<typeof variable>;
 
-export const projectEnv = defineSettings({
+export const settingsDocument = defineSettings({
   id: "projects",
   scope: "host",
   version: 1,
-  schema: z.object({ projects: z.array(project).default([]) }),
+  schema: z.object({
+    projects: z.array(project).default([]),
+    /** Keychain names of saved connections, including ones no project uses yet. */
+    connections: z.array(z.string()).default([]),
+  }),
 });
 
 const tokenState = z.enum(["missing", "truncated", "invalid", "ok", "unsupported"]);
@@ -87,3 +91,41 @@ export const applySessionEnv = defineRpc({
   output: z.enum(["applied", "pending", "cancelled", "changed", "busy", "unavailable"]),
 });
 export type ApplyResult = z.output<typeof applySessionEnv.output>;
+
+export const projectRoots = defineRpc({
+  name: "project.roots",
+  input: z.object({ paths: z.array(z.string()) }),
+  output: z.object({ roots: z.array(z.string()) }),
+});
+
+export const listAccounts = defineRpc({
+  name: "account.list",
+  input: z.object({}),
+  output: z.object({ accounts: z.array(z.object({ id: z.string(), label: z.string() })) }),
+});
+
+/** Slashes and quotes would break the op:// reference to the new item. */
+export const itemTitle = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/);
+
+// Approval can outlast an RPC, so the import runs as a job the client polls.
+export const startImport = defineRpc({
+  name: "env.import.start",
+  input: z.object({
+    accountId: z.string().regex(/^[A-Za-z0-9]+$/),
+    serviceAccount: z.string().min(1),
+    vault: z.string().min(1),
+    title: itemTitle,
+    entries: z.array(z.object({ name: variableName, value: z.string().min(1) })).min(1),
+  }),
+  output: z.object({ id: z.string() }),
+});
+
+export const importStatus = defineRpc({
+  name: "env.import.status",
+  input: z.object({ id: z.string() }),
+  output: z.discriminatedUnion("state", [
+    z.object({ state: z.literal("waiting") }),
+    z.object({ state: z.literal("saved"), variables: z.array(variable) }),
+    z.object({ state: z.literal("failed"), message: z.string() }),
+  ]),
+});

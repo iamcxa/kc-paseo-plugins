@@ -114,3 +114,33 @@ export async function resolveProject(project: Project, signal?: AbortSignal) {
   }));
   return { env, results };
 }
+
+/** Runs op as the signed-in person. 1Password asks them to approve on this Mac. */
+function personalOp(args: string[], input = ""): Promise<string> {
+  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("OP_")));
+  return new Promise((resolve, reject) => {
+    const child = execFile(OP, args, { ...limits, timeout: 120_000, env }, (error, stdout, stderr) => {
+      if (!error) resolve(stdout);
+      else if (/dismissed|denied|cancel/i.test(stderr)) reject(new Error("The 1Password request was dismissed. Nothing was saved."));
+      else if (/vault/i.test(stderr)) reject(new Error("This 1Password account cannot save to the project's vault."));
+      else reject(new Error("1Password could not save the item. Check that the 1Password app is unlocked and its CLI integration is on."));
+    });
+    child.stdin?.on("error", () => {}).end(input);
+  });
+}
+
+export async function listAccounts() {
+  const accounts: { account_uuid: string; url: string; email: string }[] =
+    JSON.parse(await personalOp(["account", "list", "--format", "json"])) ?? [];
+  return accounts.map(({ account_uuid, url, email }) => ({ id: account_uuid, label: `${url} · ${email}` }));
+}
+
+/** Creates one item. The values go through stdin, so they never appear in the process list. */
+export async function createItem(accountId: string, vault: string, title: string, entries: { name: string; value: string }[]) {
+  await personalOp(["item", "create", "--account", accountId, "--vault", vault, "--format", "json", "-"], JSON.stringify({
+    title,
+    category: "SECURE_NOTE",
+    fields: entries.map(({ name, value }) => ({ id: name, label: name, type: "CONCEALED", value })),
+  }));
+  return entries.map(({ name }) => ({ name, ref: `op://${vault}/${title}/${name}` }));
+}

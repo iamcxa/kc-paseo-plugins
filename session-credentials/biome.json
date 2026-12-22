@@ -1,7 +1,11 @@
 {
   "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
   "files": {
-    "includes": ["**/*.{js,jsx,cjs,mjs,ts,tsx,cts,mts,json}", "!package-lock.json", "!!**/node_modules"]
+    "includes": [
+      "**/*.{js,jsx,cjs,mjs,ts,tsx,cts,mts,json}",
+      "!package-lock.json",
+      "!!**/node_modules"
+    ]
   },
   "linter": {
     "enabled": true,
@@ -12,7 +16,15 @@
         "noUnusedFunctionParameters": "error",
         "noUnusedImports": "error",
         "noUnusedPrivateClassMembers": "error",
-        "noUnusedVariables": "error"
+        "noUnusedVariables": "error",
+        "noReactNativeRawText": {
+          "level": "error",
+          "options": {
+            "skip": [
+              "Note"
+            ]
+          }
+        }
       },
       "security": {
         "noGlobalEval": "error",
@@ -28,10 +40,15 @@
   },
   "overrides": [
     {
-      "includes": ["index.client.tsx", "client/**"],
+      "includes": [
+        "index.client.tsx",
+        "client/**"
+      ],
       "linter": {
         "rules": {
-          "correctness": { "noNodejsModules": "error" },
+          "correctness": {
+            "noNodejsModules": "error"
+          },
           "style": {
             "noRestrictedGlobals": {
               "level": "error",
@@ -50,7 +67,13 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["**/server/**", "**/index.server*", "@getpaseo/plugin/server", "@getpaseo/plugin/server/**", "@getpaseo/plugin/client/host"],
+                    "group": [
+                      "**/server/**",
+                      "**/index.server*",
+                      "@getpaseo/plugin/server",
+                      "@getpaseo/plugin/server/**",
+                      "@getpaseo/plugin/client/host"
+                    ],
                     "message": "The client may use shared contracts and the public Paseo client APIs."
                   }
                 ]
@@ -61,17 +84,34 @@
       }
     },
     {
-      "includes": ["shared/**"],
+      "includes": [
+        "shared/**"
+      ],
       "linter": {
         "rules": {
-          "correctness": { "noNodejsModules": "error" },
+          "correctness": {
+            "noNodejsModules": "error"
+          },
           "style": {
             "noRestrictedImports": {
               "level": "error",
               "options": {
                 "patterns": [
                   {
-                    "group": ["**/client/**", "**/server/**", "**/index.client*", "**/index.server*", "@getpaseo/plugin/client", "@getpaseo/plugin/client/**", "@getpaseo/plugin/server", "@getpaseo/plugin/server/**", "react", "react/**", "react-native", "@tanstack/react-query"],
+                    "group": [
+                      "**/client/**",
+                      "**/server/**",
+                      "**/index.client*",
+                      "**/index.server*",
+                      "@getpaseo/plugin/client",
+                      "@getpaseo/plugin/client/**",
+                      "@getpaseo/plugin/server",
+                      "@getpaseo/plugin/server/**",
+                      "react",
+                      "react/**",
+                      "react-native",
+                      "@tanstack/react-query"
+                    ],
                     "message": "Shared contracts must work in both runtimes."
                   }
                 ]
@@ -82,7 +122,10 @@
       }
     },
     {
-      "includes": ["index.server.ts", "server/**"],
+      "includes": [
+        "index.server.ts",
+        "server/**"
+      ],
       "linter": {
         "rules": {
           "style": {
@@ -91,14 +134,25 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["**/client/**", "**/index.client*", "@getpaseo/plugin/client", "@getpaseo/plugin/client/**", "react", "react/**", "react-native", "@tanstack/react-query"],
+                    "group": [
+                      "**/client/**",
+                      "**/index.client*",
+                      "@getpaseo/plugin/client",
+                      "@getpaseo/plugin/client/**",
+                      "react",
+                      "react/**",
+                      "react-native",
+                      "@tanstack/react-query"
+                    ],
                     "message": "The server may use shared contracts and the public Paseo server APIs."
                   }
                 ]
               }
             }
           },
-          "suspicious": { "noConsole": "error" }
+          "suspicious": {
+            "noConsole": "error"
+          }
         }
       }
     }

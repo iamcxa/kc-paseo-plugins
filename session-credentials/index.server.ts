@@ -1,11 +1,12 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { listFields, listItems, resolveProject, storeToken, tokenStatus } from "./server/onepassword";
-import { mainCheckout } from "./server/project-root";
+import { importStatus, startImport } from "./server/env-import";
+import { listAccounts, listFields, listItems, resolveProject, storeToken, tokenStatus } from "./server/onepassword";
+import { mainCheckout, projectRoots } from "./server/project-root";
 import { registerSessionCredentials } from "./server/session-credentials";
 import * as rpc from "./shared/config";
 
 export default function contribute(server: PluginServerContext) {
-  const settings = server.registerSettings(rpc.projectEnv);
+  const settings = server.registerSettings(rpc.settingsDocument);
 
   async function projectFor(cwd: string): Promise<rpc.Project | null> {
     const current = await settings.read();
@@ -35,6 +36,11 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.testProject, async ({ project }) => ({
     results: (await resolveProject(project)).results,
   }));
+
+  server.handle(rpc.projectRoots, async ({ paths }) => ({ roots: await projectRoots(paths) }));
+  server.handle(rpc.listAccounts, async () => ({ accounts: await listAccounts() }));
+  server.handle(rpc.startImport, async (input) => ({ id: startImport(input) }));
+  server.handle(rpc.importStatus, ({ id }) => importStatus(id));
 
   return registerSessionCredentials(server, projectFor);
 }

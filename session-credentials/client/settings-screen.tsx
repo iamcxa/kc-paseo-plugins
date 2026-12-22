@@ -1,280 +1,255 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
-import { useRef, useState } from "react";
-import { Pressable, Text, TextInput, View } from "react-native";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useRef, useState } from "react";
+import { Pressable, Text, View } from "react-native";
 import { type PluginSurfaceProps, type SettingsState, usePaseo, useRpc, useSettings } from "@getpaseo/plugin/client";
-import {
-  SettingsAction,
-  SettingsCard,
-  SettingsInput,
-  type SettingsInputHandle,
-  SettingsRow,
-  SettingsSection,
-  SettingsSelect,
-} from "@getpaseo/plugin/client/ui";
-import { type Project, projectEnv, storeToken, testProject, tokenStatus, variableName } from "../shared/config";
-import { VaultPicker } from "./vault-picker";
+import { Icon, SettingsAction, SettingsCard, SettingsSection, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { type Project, projectRoots, settingsDocument } from "../shared/config";
+import { Button, Choice, Dialog, inputStyle, Note, type Surface } from "./controls";
+import { TokenDialog } from "./connection-dialogs";
+import { basename, ProjectPage } from "./project-page";
+import { checkKey, tokenLabel, useToken } from "./queries";
 
-type Ready = Extract<SettingsState<typeof projectEnv.schema>, { status: "ready" }>;
-type HostStyle = Pick<PluginSurfaceProps, "host" | "theme">;
+type Settings = SettingsState<typeof settingsDocument.schema>;
+type Ready = Extract<Settings, { status: "ready" }>;
+type Values = Ready["values"];
 
-const tokenLabel = {
-  missing: "No token in Keychain",
-  truncated: "The token looks truncated. Save a fresh copy.",
-  invalid: "Could not connect to 1Password with this token",
-  ok: "Connected to 1Password",
-  unsupported: "Credentials require a macOS Paseo host",
-};
+const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
 
-const basename = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
-const options = (values: string[] = []) => values.map((value) => ({ label: value, value }));
-const mappingFor = (vault: string, name: string) => ({ name, ref: `op://${vault || "VAULT"}/${name}/credential` });
-
-function ProjectEditor({ settings, initial, theme, host, onDone }: HostStyle & {
-  settings: Ready;
-  initial: Project;
-  onDone(): void;
-}) {
-  const [draft, setDraft] = useState(initial);
-  const [revision] = useState(settings.revision);
-  const [newName, setNewName] = useState("");
-  const [tokenDraft, setTokenDraft] = useState("");
-  const [picking, setPicking] = useState<{ target: string | null } | null>(null);
-  const tokenInput = useRef<SettingsInputHandle>(null);
-  const nameInput = useRef<SettingsInputHandle>(null);
-  const checkToken = useRpc(tokenStatus);
-  const saveToken = useRpc(storeToken);
-  const checkMappings = useRpc(testProject);
-
-  const account = draft.serviceAccount.trim();
-  const token = useQuery({
-    queryKey: ["project-env", "token", host.id, account],
-    queryFn: () => checkToken({ serviceAccount: account }),
-    enabled: Boolean(account),
-  });
-  const store = useMutation({
-    mutationFn: () => saveToken({ serviceAccount: account, token: tokenDraft }),
-    onSuccess: () => {
-      tokenInput.current?.replaceText("");
-      setTokenDraft("");
-      void token.refetch();
-    },
-  });
-  const test = useMutation({ mutationFn: () => checkMappings({ project: { ...draft, serviceAccount: account } }) });
-  const change = (fields: Partial<Project>) => setDraft((current) => ({ ...current, ...fields }));
-  const pick = (name: string, ref: string) => {
-    const mapped = draft.variables.some((v) => v.name === name);
-    change({
-      variables: mapped
-        ? draft.variables.map((v) => v.name === name ? { ...v, ref } : v)
-        : [...draft.variables, { name, ref }],
+/** Applies edits one at a time, each to the newest saved document. */
+function useCommit(settings: Settings) {
+  const latest = useRef(settings);
+  latest.current = settings;
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const toast = useToast();
+  return useCallback((update: (values: Values) => Values) => {
+    queue.current = queue.current.then(async () => {
+      for (const retry of [true, false]) {
+        const current = latest.current;
+        if (current.status === "ready" && await current.save(update(current.values), current.revision)) {
+          await settled();
+          return;
+        }
+        if (retry) {
+          await current.reload();
+          await settled();
+        }
+      }
+      toast.error("Could not save the change. Try again.");
     });
-    if (name === newName.trim()) {
-      nameInput.current?.replaceText("");
-      setNewName("");
-    }
-    setPicking(null);
-  };
-  const save = async (project?: Project) => {
-    const projects = settings.values.projects.filter(({ root }) => root !== draft.root);
-    if (project) projects.push({ ...project, serviceAccount: account });
-    if (await settings.save({ projects }, revision)) onDone();
-  };
+  }, [toast]);
+}
 
-  const vaultOptions = options(token.data?.vaults);
-  const canBrowse = token.data?.state === "ok" && Boolean(draft.vault);
-  const unsupported = token.data?.state === "unsupported";
-  const colors = theme.colors;
+function AddProject({ configured, onPick, onClose, host, theme }: Surface & {
+  configured: string[];
+  onPick(root: string): void;
+  onClose(): void;
+}) {
+  const [query, setQuery] = useState("");
+  const paseo = usePaseo();
+  const resolve = useRpc(projectRoots);
+  const { data, isPending, isError } = useQuery({
+    queryKey: ["project-env", "roots", host.id],
+    queryFn: async () => {
+      const { projects } = await paseo.projects.list();
+      return (await resolve({ paths: projects.map((p) => p.projectRootPath) })).roots;
+    },
+    retry: false,
+  });
+  const roots = (data ?? []).filter((root) => !configured.includes(root) && root.toLowerCase().includes(query.trim().toLowerCase()));
+  return (
+    <Dialog title="Add project" onClose={onClose}>
+      <TextInput
+        value={query}
+        onChangeText={setQuery}
+        placeholder="Search projects"
+        placeholderTextColor={theme.colors.foregroundMuted}
+        accessibilityLabel="Search projects"
+        autoCapitalize="none"
+        autoCorrect={false}
+        style={inputStyle(theme)}
+      />
+      <Note theme={theme}>Worktrees share their main project's variables.</Note>
+      {isPending ? <Note theme={theme}>Loading projects…</Note> : null}
+      {isError ? <Note theme={theme} danger>Could not load projects.</Note> : null}
+      {data && !roots.length ? <Note theme={theme}>No projects to add.</Note> : null}
+      <View>
+        {roots.map((root) => <Choice key={root} theme={theme} label={basename(root)} hint={root} onPress={() => onPick(root)} />)}
+      </View>
+    </Dialog>
+  );
+}
+
+function ProjectRow({ project, first, onPress, host, theme }: Surface & { project: Project; first: boolean; onPress(): void }) {
+  const cache = useQueryClient();
+  // Opening the list should not read secrets, so this only reports checks already made.
+  const failed = project.variables.filter(({ ref }) =>
+    cache.getQueryData(checkKey(host.id, project.serviceAccount, ref)) === false).length;
+  const { colors } = theme;
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`Open ${basename(project.root)}`}
+      onPress={onPress}
+      style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 16, borderTopWidth: first ? 0 : 1, borderTopColor: colors.border }}
+    >
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text style={{ color: colors.foreground, fontSize: 14 }}>{basename(project.root)}</Text>
+        <Note theme={theme}>{`${plural(project.variables.length, "variable")} · ${project.serviceAccount || "Not connected"}`}</Note>
+      </View>
+      {failed ? <Note theme={theme} danger>{`${failed} cannot be read`}</Note> : null}
+      <Icon name="ChevronRight" size={16} color={colors.foregroundMuted} />
+    </Pressable>
+  );
+}
+
+function ConnectionRow({ name, uses, first, onReplace, onRemove, host, theme }: Surface & {
+  name: string; uses: number; first: boolean; onReplace(): void; onRemove(): void;
+}) {
+  const token = useToken(host.id, name);
+  const { colors } = theme;
+  const state = token.data?.state;
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 16, borderTopWidth: first ? 0 : 1, borderTopColor: colors.border }}>
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text style={{ color: colors.foreground, fontSize: 14 }}>{name}</Text>
+        <Note theme={theme} danger={Boolean(state && state !== "ok")}>
+          {`${state ? tokenLabel[state] : "Checking…"} · ${uses ? `used by ${plural(uses, "project")}` : "not used"}`}
+        </Note>
+      </View>
+      {uses ? null : <Button theme={theme} label="Remove" accessibilityLabel={`Remove ${name}`} onPress={onRemove} />}
+      <Button theme={theme} label="Replace token" accessibilityLabel={`Replace token for ${name}`} onPress={onReplace} />
+    </View>
+  );
+}
+
+function Home({ settings, ...surface }: Surface & { settings: Ready }) {
+  const [openRoot, setOpenRoot] = useState<string | null>(null);
+  const [dialog, setDialog] = useState<{ kind: "project" } | { kind: "token"; connection?: string } | null>(null);
+  const [removed, setRemoved] = useState<Project | null>(null);
+  const commit = useCommit(settings);
+  const { theme } = surface;
+  const { projects, connections: saved } = settings.values;
+  const connections = [...new Set([...saved, ...projects.map((p) => p.serviceAccount)])].filter(Boolean).sort();
+  const addConnection = (name: string) => commit((values) =>
+    values.connections.includes(name) ? values : { ...values, connections: [...values.connections, name] });
+  const changeOpen = useCallback((update: (project: Project) => Project) => commit((values) => ({
+    ...values,
+    projects: values.projects.map((p) => p.root === openRoot ? update(p) : p),
+  })), [commit, openRoot]);
+
+  const current = projects.find(({ root }) => root === openRoot);
+  if (current) {
+    return (
+      <ProjectPage
+        {...surface}
+        key={current.root}
+        project={current}
+        connections={connections}
+        onChange={changeOpen}
+        onAddConnection={addConnection}
+        onRemove={() => {
+          commit((values) => ({ ...values, projects: values.projects.filter((p) => p.root !== current.root) }));
+          setRemoved(current);
+          setOpenRoot(null);
+        }}
+        onBack={() => setOpenRoot(null)}
+      />
+    );
+  }
 
   return (
     <>
-      {picking ? (
-        <VaultPicker
-          host={host}
-          theme={theme}
-          serviceAccount={account}
-          vault={draft.vault}
-          target={picking.target}
-          existing={draft.variables.map(({ name }) => name)}
-          onPick={pick}
-          onClose={() => setPicking(null)}
+      <SettingsSection
+        title="Projects"
+        trailing={<View style={{ paddingBottom: 6 }}><Button theme={theme} label="Add project" onPress={() => setDialog({ kind: "project" })} /></View>}
+      >
+        <SettingsCard>
+          {projects.map((project, index) => (
+            <ProjectRow
+              {...surface}
+              key={project.root}
+              project={project}
+              first={index === 0}
+              onPress={() => { setRemoved(null); setOpenRoot(project.root); }}
+            />
+          ))}
+          {projects.length ? null : <View style={{ padding: 16 }}><Note theme={theme}>Add a project to choose its variables.</Note></View>}
+        </SettingsCard>
+        {removed ? (
+          <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
+            <Note theme={theme}>{`Removed ${basename(removed.root)}`}</Note>
+            <Button
+              theme={theme}
+              label="Undo"
+              onPress={() => {
+                commit((values) => values.projects.some((p) => p.root === removed.root)
+                  ? values : { ...values, projects: [...values.projects, removed] });
+                setRemoved(null);
+              }}
+            />
+          </View>
+        ) : null}
+      </SettingsSection>
+
+      <SettingsSection
+        title="1Password connections"
+        trailing={<View style={{ paddingBottom: 6 }}><Button theme={theme} label="Add connection" onPress={() => setDialog({ kind: "token" })} /></View>}
+      >
+        <SettingsCard>
+          {connections.map((name, index) => (
+            <ConnectionRow
+              {...surface}
+              key={name}
+              name={name}
+              first={index === 0}
+              uses={projects.filter((p) => p.serviceAccount === name).length}
+              onReplace={() => setDialog({ kind: "token", connection: name })}
+              onRemove={() => commit((values) => ({ ...values, connections: values.connections.filter((c) => c !== name) }))}
+            />
+          ))}
+          {connections.length ? null : <View style={{ padding: 16 }}><Note theme={theme}>No connections yet.</Note></View>}
+        </SettingsCard>
+      </SettingsSection>
+
+      {dialog?.kind === "project" ? (
+        <AddProject
+          {...surface}
+          configured={projects.map(({ root }) => root)}
+          onPick={(root) => {
+            commit((values) => values.projects.some((p) => p.root === root) ? values : {
+              ...values, projects: [...values.projects, { root, serviceAccount: "", vault: "", variables: [], prompt: "" }],
+            });
+            setRemoved(null);
+            setOpenRoot(root);
+            setDialog(null);
+          }}
+          onClose={() => setDialog(null)}
         />
       ) : null}
-      <SettingsSection title={basename(draft.root)}>
-        <SettingsCard>
-          <SettingsRow label="Main checkout" hint={draft.root} />
-          <SettingsInput
-            label="1Password service account"
-            hint="Keychain item name for the service account token, such as project-dev"
-            initialValue={draft.serviceAccount}
-            onChangeText={(serviceAccount) => change({ serviceAccount })}
-          />
-          <SettingsRow label={token.data ? tokenLabel[token.data.state] : account ? "Checking token…" : "Token"} />
-          <SettingsInput
-            ref={tokenInput}
-            label="Service account token"
-            hint="Stored in the Keychain on this Paseo host."
-            placeholder="ops_…"
-            secureTextEntry
-            initialValue=""
-            disabled={unsupported}
-            onChangeText={setTokenDraft}
-            error={store.error?.message}
-          />
-          <SettingsAction
-            label="Save token to Keychain"
-            actionLabel={store.isPending ? "Saving…" : "Save token"}
-            disabled={unsupported || !account || !tokenDraft.trim() || store.isPending}
-            onPress={() => store.mutate()}
-          />
-          {vaultOptions.length ? (
-            <SettingsSelect
-              label="Vault"
-              value={draft.vault}
-              options={vaultOptions}
-              onValueChange={(name) => change({ vault: name })}
-            />
-          ) : (
-            <SettingsInput
-              label="Vault"
-              initialValue={draft.vault}
-              onChangeText={(name) => change({ vault: name })}
-            />
-          )}
-        </SettingsCard>
-      </SettingsSection>
-
-      <SettingsSection title="Environment variables">
-        <SettingsCard>
-          {draft.variables.map(({ name, ref }) => (
-            <SettingsRow key={name} label={name} hint={ref}>
-              <View style={{ flexDirection: "row", gap: 16 }}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Choose a field for ${name}`}
-                  disabled={!canBrowse}
-                  onPress={() => setPicking({ target: name })}
-                  style={{ opacity: canBrowse ? 1 : 0.4 }}
-                >
-                  <Text style={{ color: colors.foreground }}>Choose field</Text>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove ${name}`}
-                  onPress={() => change({ variables: draft.variables.filter((v) => v.name !== name) })}
-                >
-                  <Text style={{ color: colors.foregroundMuted }}>Remove</Text>
-                </Pressable>
-              </View>
-            </SettingsRow>
-          ))}
-          <SettingsInput ref={nameInput} label="New variable name" placeholder="NETLIFY_AUTH_TOKEN" onChangeText={setNewName} />
-          <SettingsAction
-            label="Add variable"
-            actionLabel="Add"
-            disabled={!variableName.safeParse(newName).success || draft.variables.some(({ name }) => name === newName)}
-            onPress={() => change({ variables: [...draft.variables, mappingFor(draft.vault, newName)] })}
-          />
-          <SettingsAction
-            label="Pick a field from the vault"
-            hint={canBrowse ? "Adds a variable for the field you choose." : "Connect to 1Password and choose a vault first."}
-            actionLabel="Browse vault"
-            disabled={!canBrowse}
-            onPress={() => setPicking({ target: newName.trim() || null })}
-          />
-        </SettingsCard>
-      </SettingsSection>
-
-      <SettingsSection title="Default prompt for new agents">
-        <TextInput
-          multiline
-          value={draft.prompt}
-          placeholder="Appended to the system prompt of new agents in this project"
-          placeholderTextColor={colors.foregroundMuted}
-          onChangeText={(prompt) => change({ prompt })}
-          style={{
-            color: colors.foreground, borderColor: colors.border, borderWidth: 1,
-            borderRadius: 8, padding: 10, minHeight: 120, textAlignVertical: "top",
-          }}
+      {dialog?.kind === "token" ? (
+        <TokenDialog
+          {...surface}
+          connection={dialog.connection}
+          onSaved={(name) => { addConnection(name); setDialog(null); }}
+          onClose={() => setDialog(null)}
         />
-      </SettingsSection>
-
-      <SettingsSection title="Check and save">
-        <SettingsCard>
-          <SettingsAction
-            label="Check mapped fields"
-            hint="Shows whether each field can be read."
-            actionLabel={test.isPending ? "Testing…" : "Test"}
-            disabled={unsupported || test.isPending}
-            onPress={() => test.mutate()}
-            error={test.isError ? "Could not check mappings." : undefined}
-          />
-          {test.data?.results.map(({ name, ok, error }) => (
-            <SettingsRow key={name} label={name} hint={ok ? "Readable" : error} />
-          ))}
-          <SettingsAction
-            label="Save this project"
-            actionLabel="Save"
-            disabled={settings.saving}
-            onPress={() => void save(draft)}
-            error={settings.saveError ?? undefined}
-          />
-          <SettingsAction label="Discard changes" actionLabel="Discard" onPress={onDone} />
-          <SettingsAction label="Stop managing this project" actionLabel="Remove" onPress={() => void save()} />
-        </SettingsCard>
-        <Text style={{ color: colors.foregroundMuted }}>Use Credentials in a conversation to choose which variables to load.</Text>
-      </SettingsSection>
+      ) : null}
     </>
   );
 }
 
-function Projects({ settings, ...surface }: HostStyle & { settings: Ready }) {
-  const [editing, setEditing] = useState<Project | null>(null);
-  const paseo = usePaseo();
-  const { data } = useQuery({ queryKey: ["project-env", "projects", surface.host.id], queryFn: () => paseo.projects.list() });
-  const configured = settings.values.projects;
-  const candidates = (data?.projects ?? []).filter((p) => !configured.some((c) => c.root === p.projectRootPath));
-
-  if (editing) {
-    return <ProjectEditor
-      {...surface}
-      settings={settings}
-      initial={editing}
-      onDone={() => { setEditing(null); void settings.reload(); }}
-    />;
-  }
-
+export function CredentialSettings({ host, theme, layout }: PluginSurfaceProps) {
+  const settings = useSettings(settingsDocument);
+  // Keep the screen mounted through a reload, so an open dialog survives a save conflict.
+  const shown = useRef<Ready | null>(null);
+  if (settings.status === "ready") shown.current = settings;
+  const ready = settings.status === "ready" ? settings : settings.status === "loading" ? shown.current : null;
+  if (ready) return <Home settings={ready} host={host} theme={theme} layout={layout} />;
+  if (settings.status === "loading") return <Note theme={theme}>Loading…</Note>;
   return (
     <SettingsSection title="Projects">
-      <SettingsCard>
-        {configured.map((project) => (
-          <SettingsAction
-            key={project.root}
-            label={basename(project.root)}
-            hint={`${project.variables.length} variables · ${project.serviceAccount || "No service account"}`}
-            actionLabel="Edit"
-            onPress={() => setEditing(project)}
-          />
-        ))}
-        {candidates.length > 0 && (
-          <SettingsSelect
-            label="Add a project"
-            value=""
-            options={[{ label: "Choose…", value: "" }, ...candidates.map((p) => ({ label: p.projectDisplayName, value: p.projectRootPath }))]}
-            onValueChange={(root) => root && setEditing({ root, serviceAccount: "", vault: "", variables: [], prompt: "" })}
-          />
-        )}
-      </SettingsCard>
-    </SettingsSection>
-  );
-}
-
-export function ProjectEnvSettings({ host, theme }: PluginSurfaceProps) {
-  const settings = useSettings(projectEnv);
-  if (settings.status === "ready") return <Projects settings={settings} host={host} theme={theme} />;
-  if (settings.status === "loading") return <Text style={{ color: theme.colors.foreground }}>Loading…</Text>;
-  return (
-    <SettingsSection title="Projects">
-      <SettingsAction label="Could not load project settings" actionLabel="Retry" onPress={settings.reload} error={settings.error} />
+      <SettingsAction label="Could not load project settings" actionLabel="Retry" onPress={settings.reload} error={"error" in settings ? settings.error : undefined} />
     </SettingsSection>
   );
 }
