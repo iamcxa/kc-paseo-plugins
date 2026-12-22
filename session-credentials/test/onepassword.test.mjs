@@ -97,10 +97,15 @@ test("notes are not offered as credential fields", async () => {
   assert.deepEqual(await listFields("team", "dev", { id: "i1", title: "app" }), [{ label: "Password", ref: "op://dev/app/password" }]);
 });
 
-test("dismissal and other 1Password failures give different outcomes", async () => {
-  answer(() => { throw new Error("dismissed"); });
-  const dismissed = await listAccounts().catch((error) => error.message);
-  answer(() => { throw new Error("offline"); });
-  const offline = await listAccounts().catch((error) => error.message);
-  assert.notEqual(dismissed, offline);
+test("1Password failures are distinguished without exposing command output", async () => {
+  // This fake cannot establish what the real op prints.
+  const results = [];
+  for (const [kind, secret] of [["dismissed", "fictional-dismiss-42"], ["vault", "fictional-vault-73"], ["offline", "fictional-offline-19"]]) {
+    answer(() => { const stderr = `${kind} ${secret}`; const error = new Error(`command failed: ${stderr}`); error.stderr = stderr; throw error; });
+    let message;
+    await assert.rejects(listAccounts(), (error) => { message = error.message; return true; });
+    assert.ok(!message.includes(secret));
+    results.push(message);
+  }
+  assert.equal(new Set(results).size, 3);
 });

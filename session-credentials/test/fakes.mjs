@@ -24,7 +24,7 @@ globalThis.fakeCommands = {
         end(input) {
           run(file, args, options, input).then(
             ({ stdout }) => callback(null, stdout, ""),
-            (error) => callback(error, "", error.message),
+            (error) => callback(error, "", error.stderr ?? error.message),
           );
         },
       },
