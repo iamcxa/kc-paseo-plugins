@@ -26,6 +26,12 @@ function approvedVariables(
   return available.filter((v) => grant.variables.some((g) => g.name === v.name && g.ref === v.ref));
 }
 
+/** The environment is invisible to a model until it runs a command, so it is told the names. */
+function loadedNote(names: string[]) {
+  return `The user loaded these credentials from 1Password into this session's environment variables: ${names.join(", ")}. ` +
+    "Commands you run can use them by name. Never print their values.";
+}
+
 export function registerSessionCredentials(
   server: PluginServerContext,
   projectFor: (cwd: string) => Promise<Project | null>,
@@ -65,7 +71,10 @@ export function registerSessionCredentials(
     if (reopen) reopen.names = names;
     // A refresh may only prepare changes for a future reopen. The explicit reload acknowledges it below.
     if (request.reason !== "refresh") loaded.set(request.agentId, names);
-    if (resolved) return { ...request, env: { ...request.env, ...resolved.env } };
+    if (!resolved) return;
+    const env = { ...request.env, ...resolved.env };
+    if (!names.length || !request.capabilities.appendSystemPrompt) return { ...request, env };
+    return { ...request, env, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), loadedNote(names)] };
   });
 
   const stopClose = server.addHook("agent.close.after", async ({ agent }) => {

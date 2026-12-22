@@ -13,7 +13,7 @@ Changes save automatically.
 
 ## Data access
 
-Paseo stores mappings and the optional project prompt, which goes to the agent provider. The daemon passes the Keychain token to the 1Password CLI. **Add from 1Password** reads one item at a time and shows only its field names. Opening a project reads each mapped field to check access and shows only the result. **Import .env** sends the pasted values to the 1Password CLI on the host; the plugin does not store them. Removing a connection leaves its token in the Keychain. Selected values enter the agent's environment, where the agent and its commands can read and use them.
+Paseo stores mappings and the optional project prompt, which goes to the agent provider. The daemon passes the Keychain token to the 1Password CLI. **Add from 1Password** reads one item at a time and shows only its field names. Opening a project reads each mapped field to check access and shows only the result. **Import .env** sends the pasted values to the 1Password CLI on the host; the plugin does not store them. Removing a connection leaves its token in the Keychain. Selected values enter the agent's environment, where the agent and its commands can read and use them. The agent is told the names of the loaded variables, so those names go to the agent provider.
 
 The conversation approves what this plugin adds to the agent environment. The service account's vault permissions govern access in 1Password. Processes that run as the same macOS user share that user's operating-system permissions.
 
