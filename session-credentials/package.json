@@ -2,7 +2,7 @@
   "name": "session-credentials",
   "description": "Map 1Password fields to environment variables and choose which ones each Paseo conversation loads.",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
