@@ -76,6 +76,7 @@ export const sessionEnv = defineRpc({
   name: "session.env",
   input: sessionScope,
   output: z.object({
+    root: z.string().nullable(),
     names: z.array(variableName).nullable(),
     available: z.array(variableName),
     approved: z.array(variableName),

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type PluginSurfaceProps, type SettingsState, usePaseo, useRpc, useSettings } from "@getpaseo/plugin/client";
 import { Icon, SettingsAction, SettingsCard, SettingsSection, TextInput, useToast } from "@getpaseo/plugin/client/ui";
@@ -8,6 +8,7 @@ import { Button, Choice, Dialog, inputStyle, Note, type Surface } from "./contro
 import { TokenDialog } from "./connection-dialogs";
 import { basename, ProjectPage } from "./project-page";
 import { checkKey, tokenLabel, useToken } from "./queries";
+import { requestProject, useRequestedProject } from "./requested-project";
 
 type Settings = SettingsState<typeof settingsDocument.schema>;
 type Ready = Extract<Settings, { status: "ready" }>;
@@ -95,6 +96,7 @@ function ProjectRow({ project, first, onPress, host, theme }: Surface & { projec
     >
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text style={{ color: colors.foreground, fontSize: 14 }}>{basename(project.root)}</Text>
+        <Note theme={theme}>{project.root}</Note>
         <Note theme={theme}>{`${plural(project.variables.length, "variable")} · ${project.serviceAccount || "Not connected"}`}</Note>
       </View>
       {failed ? <Note theme={theme} danger>{`${failed} cannot be read`}</Note> : null}
@@ -127,6 +129,7 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
   const [openRoot, setOpenRoot] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ kind: "project" } | { kind: "token"; connection?: string } | null>(null);
   const [removed, setRemoved] = useState<Project | null>(null);
+  const [missing, setMissing] = useState<string | null>(null);
   const [forgotten, setForgotten] = useState<string | null>(null);
   const commit = useCommit(settings);
   const { theme } = surface;
@@ -139,6 +142,23 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
     projects: values.projects.map((p) => p.root === openRoot ? update(p) : p),
   })), [commit, openRoot]);
 
+  const addProject = (root: string) => {
+    commit((values) => values.projects.some((p) => p.root === root) ? values : {
+      ...values, projects: [...values.projects, { root, serviceAccount: "", vault: "", variables: [], prompt: "" }],
+    });
+    setRemoved(null);
+    setOpenRoot(root);
+    setDialog(null);
+  };
+  const requested = useRequestedProject();
+  useEffect(() => {
+    if (!requested) return;
+    requestProject(null);
+    setDialog(null);
+    setOpenRoot(requested);
+    setMissing(requested);
+  }, [requested]);
+
   const current = projects.find(({ root }) => root === openRoot);
   if (current) {
     return (
@@ -150,6 +170,7 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
         onChange={changeOpen}
         onAddConnection={addConnection}
         onRemove={() => {
+          setMissing(null);
           commit((values) => ({ ...values, projects: values.projects.filter((p) => p.root !== current.root) }));
           setRemoved(current);
           setOpenRoot(null);
@@ -161,6 +182,19 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
 
   return (
     <>
+      {missing && !projects.some(({ root }) => root === missing) ? (
+        <SettingsSection title="This conversation">
+          <SettingsCard>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 16 }}>
+              <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                <Text style={{ color: theme.colors.foreground, fontSize: 14 }}>{`${basename(missing)} is not set up`}</Text>
+                <Note theme={theme}>{missing}</Note>
+              </View>
+              <Button theme={theme} primary label="Set up" accessibilityLabel={`Set up ${basename(missing)}`} onPress={() => addProject(missing)} />
+            </View>
+          </SettingsCard>
+        </SettingsSection>
+      ) : null}
       <SettingsSection
         title="Projects"
         trailing={<View style={{ paddingBottom: 6 }}><Button theme={theme} label="Add project" onPress={() => setDialog({ kind: "project" })} /></View>}
@@ -225,14 +259,7 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
         <AddProject
           {...surface}
           configured={projects.map(({ root }) => root)}
-          onPick={(root) => {
-            commit((values) => values.projects.some((p) => p.root === root) ? values : {
-              ...values, projects: [...values.projects, { root, serviceAccount: "", vault: "", variables: [], prompt: "" }],
-            });
-            setRemoved(null);
-            setOpenRoot(root);
-            setDialog(null);
-          }}
+          onPick={addProject}
           onClose={() => setDialog(null)}
         />
       ) : null}

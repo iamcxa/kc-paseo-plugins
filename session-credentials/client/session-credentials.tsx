@@ -4,6 +4,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { type PluginComposerPillItemProps, type PluginPopoverProps, useRpc } from "@getpaseo/plugin/client";
 import { ComposerPill, Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { applySessionEnv, sessionEnv, type ApplyResult, type SessionCredentials, type SessionScope } from "../shared/config";
+import { basename } from "./project-page";
+import { requestProject } from "./requested-project";
 
 type Theme = PluginPopoverProps["theme"];
 
@@ -32,7 +34,7 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
   mappingsAction?: ReactNode;
   apply(names: string[], revision: string): void;
 }) {
-  const { approved, available, busy, names, revision } = state;
+  const { approved, available, busy, names, revision, root } = state;
   const [picked, setPicked] = useState(approved);
   const loaded = names ?? [];
   const rows = [...new Set([...available, ...loaded])].sort();
@@ -56,12 +58,17 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
         {mappingsAction ? (
           <View style={[styles.line, styles.compactEmpty, { backgroundColor: surface1 }]}>
             <Text style={[styles.grow, { color: foreground, fontSize: theme.fontSize?.base ?? 14 }]}>
-              No credentials available
+              {root ? `No variables for ${basename(root)}` : "No Git project here"}
             </Text>
             {mappingsAction}
           </View>
         ) : (
-          <Text style={[styles.empty, muted, { backgroundColor: surface1 }]}>Set up mappings to use credentials here.</Text>
+          <View style={[styles.empty, { backgroundColor: surface1 }]}>
+            <Text style={{ color: foreground, fontSize: theme.fontSize?.base ?? 14 }}>
+              {root ? `No variables for ${basename(root)}` : "This conversation is not in a Git project."}
+            </Text>
+            {root ? <Text style={muted}>{root}</Text> : null}
+          </View>
         )}
         {notice ? <Text accessibilityLiveRegion="polite" style={muted}>{notice}</Text> : null}
       </>
@@ -162,7 +169,7 @@ function CredentialsPopover({ agentId, workspaceId, host, layout, theme, close, 
   const mappingsAction = (
     <Pressable
       accessibilityRole="button"
-      onPress={() => { close(); openMappings(); }}
+      onPress={() => { close(); requestProject(state?.root ?? null); openMappings(); }}
       style={({ pressed }) => [
         styles.button,
         layout.compact && styles.compactMappings,
@@ -251,5 +258,5 @@ const styles = StyleSheet.create({
   row: { minHeight: 44, padding: 10, flexDirection: "row", alignItems: "center", gap: 9 },
   checkbox: { width: 17, height: 17, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 4 },
   name: { flex: 1, minWidth: 0, fontWeight: "500" },
-  empty: { padding: 12, borderRadius: 8 },
+  empty: { padding: 12, borderRadius: 8, gap: 2 },
 });

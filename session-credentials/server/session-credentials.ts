@@ -4,6 +4,7 @@ import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin
 import { applySessionEnv, sessionEnv, type Project, type SessionScope, type Variable } from "../shared/config";
 import { confirmLocalApproval } from "./local-approval";
 import { resolveProject } from "./onepassword";
+import { mainCheckout } from "./project-root";
 
 type Grant = { workspaceId: string; root: string; serviceAccount: string; variables: Variable[] };
 
@@ -80,6 +81,7 @@ export function registerSessionCredentials(
   server.handle(sessionEnv, async (scope, { paseo }) => {
     const current = await session(scope, paseo);
     return {
+      root: current ? current.project?.root ?? await mainCheckout(current.agent.cwd) : null,
       names: current ? loaded.get(scope.agentId) ?? null : null,
       available: current?.available.map(({ name }) => name).sort() ?? [],
       approved: current?.approved.map(({ name }) => name).sort() ?? [],
