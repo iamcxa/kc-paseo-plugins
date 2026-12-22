@@ -4,7 +4,7 @@ import { answer, calls } from "./fakes.mjs";
 
 const { importEnv } = await import("../server/env-import.ts");
 const { createJobs } = await import("../server/jobs.ts");
-const { readFields, storeToken } = await import("../server/onepassword.ts");
+const { readFields, storeToken, vaultId, listFields, listAccounts } = await import("../server/onepassword.ts");
 
 const TOKEN = 'ops_new"token';
 const inArguments = (secret) => calls.some(({ args }) => args.join(" ").includes(secret));
@@ -76,4 +76,36 @@ test("a job that fails ends as lost", async () => {
   const job = jobs.start(Promise.reject(new Error("failed")));
   await new Promise(setImmediate);
   assert.deepEqual(jobs.read(job), { result: "lost" });
+});
+
+test("a repeated vault name cannot choose a destination", async () => {
+  answer(({ file }) => file === "/usr/bin/security" ? "ops_saved\n" : JSON.stringify([{ id: "1", name: "dev" }, { id: "2", name: "dev" }]));
+  await assert.rejects(vaultId("team", "dev"));
+});
+
+test("a token that cannot fit in a Keychain command is not saved", async () => {
+  answer(() => '[{"name":"dev"}]');
+  await assert.rejects(storeToken("team", `ops_${"x".repeat(4096)}`));
+  assert.equal(calls.length, 0);
+});
+
+test("notes are not offered as credential fields", async () => {
+  answer(({ file }) => file === "/usr/bin/security" ? "ops_saved\n" : JSON.stringify({ fields: [
+    { label: "Password", reference: "op://dev/app/password" },
+    { label: "Notes", purpose: "NOTES", reference: "op://dev/app/notes" },
+  ] }));
+  assert.deepEqual(await listFields("team", "dev", { id: "i1", title: "app" }), [{ label: "Password", ref: "op://dev/app/password" }]);
+});
+
+test("1Password failures are distinguished without exposing command output", async () => {
+  // This fake cannot establish what the real op prints.
+  const results = [];
+  for (const [kind, secret] of [["dismissed", "fictional-dismiss-42"], ["vault", "fictional-vault-73"], ["offline", "fictional-offline-19"]]) {
+    answer(() => { const stderr = `${kind} ${secret}`; const error = new Error(`command failed: ${stderr}`); error.stderr = stderr; throw error; });
+    let message;
+    await assert.rejects(listAccounts(), (error) => { message = error.message; return true; });
+    assert.ok(!message.includes(secret));
+    results.push(message);
+  }
+  assert.equal(new Set(results).size, 3);
 });
