@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import type { importStatus as statusRpc, startImport as startRpc } from "../shared/config";
-import { createItem, listItems } from "./onepassword";
+import { createItem, listItems, vaultId } from "./onepassword";
 
 type Status = z.output<typeof statusRpc.output>;
 const jobs = new Map<string, Status>();
@@ -12,7 +12,8 @@ async function run({ accountId, serviceAccount, vault, title, entries }: z.outpu
     if ((await listItems(serviceAccount, vault)).some((item) => item.title.toLowerCase() === title.toLowerCase())) {
       return { state: "failed", message: `${title} already exists in this vault. Choose another item name.` };
     }
-    return { state: "saved", variables: await createItem(accountId, vault, title, entries) };
+    const id = await vaultId(serviceAccount, vault);
+    return { state: "saved", variables: await createItem(accountId, { id, name: vault }, title, entries) };
   } catch (error) {
     return { state: "failed", message: error instanceof Error ? error.message : "Could not save to 1Password." };
   }

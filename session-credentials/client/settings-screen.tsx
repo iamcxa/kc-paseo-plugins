@@ -127,6 +127,7 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
   const [openRoot, setOpenRoot] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ kind: "project" } | { kind: "token"; connection?: string } | null>(null);
   const [removed, setRemoved] = useState<Project | null>(null);
+  const [forgotten, setForgotten] = useState<string | null>(null);
   const commit = useCommit(settings);
   const { theme } = surface;
   const { projects, connections: saved } = settings.values;
@@ -205,11 +206,19 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
               first={index === 0}
               uses={projects.filter((p) => p.serviceAccount === name).length}
               onReplace={() => setDialog({ kind: "token", connection: name })}
-              onRemove={() => commit((values) => ({ ...values, connections: values.connections.filter((c) => c !== name) }))}
+              onRemove={() => {
+                commit((values) => ({ ...values, connections: values.connections.filter((c) => c !== name) }));
+                setForgotten(name);
+              }}
             />
           ))}
           {connections.length ? null : <View style={{ padding: 16 }}><Note theme={theme}>No connections yet.</Note></View>}
         </SettingsCard>
+        {forgotten && !connections.includes(forgotten) ? (
+          <Note theme={theme}>
+            {`Removed ${forgotten} from this list. Its token is still in the macOS Keychain. Delete it there, or revoke it in 1Password, to end access.`}
+          </Note>
+        ) : null}
       </SettingsSection>
 
       {dialog?.kind === "project" ? (

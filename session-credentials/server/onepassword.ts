@@ -85,6 +85,14 @@ async function browse<T>(account: string, args: string[]): Promise<T> {
   }
 }
 
+/** Vault names can repeat across accounts, so a write targets the ID the service account sees. */
+export async function vaultId(account: string, vault: string) {
+  const [match, ...others] = (await browse<{ id: string; name: string }[]>(account, ["vault", "list"]))
+    .filter(({ name }) => name === vault);
+  if (!match || others.length) throw new Error("Could not identify the project's vault. Choose the vault again.");
+  return match.id;
+}
+
 export async function listItems(account: string, vault: string) {
   const items = await browse<{ id: string; title: string }[]>(account, ["item", "list", "--vault", vault]);
   return items.map(({ id, title }) => ({ id, title })).sort((a, b) => a.title.localeCompare(b.title));
@@ -136,11 +144,11 @@ export async function listAccounts() {
 }
 
 /** Creates one item. The values go through stdin, so they never appear in the process list. */
-export async function createItem(accountId: string, vault: string, title: string, entries: { name: string; value: string }[]) {
-  await personalOp(["item", "create", "--account", accountId, "--vault", vault, "--format", "json", "-"], JSON.stringify({
+export async function createItem(accountId: string, vault: { id: string; name: string }, title: string, entries: { name: string; value: string }[]) {
+  await personalOp(["item", "create", "--account", accountId, "--vault", vault.id, "--format", "json", "-"], JSON.stringify({
     title,
     category: "SECURE_NOTE",
     fields: entries.map(({ name, value }) => ({ id: name, label: name, type: "CONCEALED", value })),
   }));
-  return entries.map(({ name }) => ({ name, ref: `op://${vault}/${title}/${name}` }));
+  return entries.map(({ name }) => ({ name, ref: `op://${vault.name}/${title}/${name}` }));
 }
