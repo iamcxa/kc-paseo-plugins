@@ -85,7 +85,7 @@ test("a repeated vault name cannot choose a destination", async () => {
 
 test("a token that cannot fit in a Keychain command is not saved", async () => {
   answer(() => '[{"name":"dev"}]');
-  await assert.rejects(storeToken("x".repeat(4096), "ops_valid"));
+  await assert.rejects(storeToken("team", `ops_${"x".repeat(4096)}`));
   assert.equal(calls.length, 0);
 });
 

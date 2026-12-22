@@ -9,17 +9,22 @@ const scope = { agentId: AGENT, workspaceId: "workspace-1" };
 const secrets = { "op://dev/app/A": "value-a", "op://dev/app/B": "value-b" };
 let project, agent, hooks, rpc, approve, reload;
 
-const open = (changes = {}) => hooks["agent.open.before"]({
+const open = (changes = {}, signal = new AbortController().signal) => hooks["agent.open.before"]({
   request: {
-    purpose: "interactive", reason: "open", agentId: AGENT, workspaceId: scope.workspaceId, cwd: "/repo",
-    env: { KEPT: "1" }, capabilities: { appendSystemPrompt: true }, ...changes,
+    purpose: "interactive", reason: "create", agentId: AGENT, workspaceId: scope.workspaceId, cwd: "/repo",
+    provider: "codex", title: "Fix login", background: false, labels: {}, metadata: {}, tools: [], mcpServers: {},
+    env: { KEPT: "1" }, capabilities: { appendSystemPrompt: true, tools: true, disabledTools: [], mcpServers: true }, ...changes,
   },
-}, { signal: new AbortController().signal });
+}, { signal, paseo });
+
+const hookAgent = () => ({ id: agent.id, workspaceId: agent.workspaceId, cwd: agent.cwd, title: agent.title,
+  parentAgentId: null, provider: "codex", background: false, metadata: {} });
+const snapshot = () => ({ agent, project: null });
 
 const paseo = {
   agents: {
     ref: () => ({
-      refresh: async () => ({ agent }),
+      refresh: async () => snapshot(),
       reload: () => reload(),
     }),
   },
@@ -43,9 +48,13 @@ beforeEach(() => {
     root: "/repo", serviceAccount: "team", vault: "dev", prompt: "",
     variables: [{ name: "A", ref: "op://dev/app/A" }, { name: "B", ref: "op://dev/app/B" }],
   };
-  agent = { id: AGENT, workspaceId: scope.workspaceId, cwd: "/repo", title: "Fix login", status: "idle" };
+  agent = { id: AGENT, workspaceId: scope.workspaceId, cwd: "/repo", title: "Fix login", status: "idle",
+    provider: "codex", model: null, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z",
+    lastUserMessageAt: null, capabilities: { supportsStreaming: true, supportsSessionPersistence: true,
+      supportsDynamicModes: true, supportsMcpServers: true, supportsReasoningStream: true, supportsToolInvocations: true },
+    currentModeId: null, availableModes: [], pendingPermissions: [], persistence: null, labels: {}, archivedAt: null };
   approve = () => "true\n";
-  reload = async () => { await open({ reason: "refresh" }); return {}; };
+  reload = async () => { await open({ reason: "refresh" }); return snapshot(); };
   hooks = {};
   rpc = {};
   registerSessionCredentials({
@@ -66,10 +75,10 @@ function deferred() {
   return { promise, resolve };
 }
 
-test("background opens never receive approved values", async () => {
+test("history opens never receive approved values", async () => {
   await apply(["A"]);
   calls.length = 0;
-  assert.equal(await open({ purpose: "background" }), undefined);
+  assert.equal(await open({ purpose: "history" }), undefined);
   assert.equal(calls.length, 0);
 });
 
@@ -80,7 +89,7 @@ test("archived and foreign conversations cannot request values", async () => {
     assert.deepEqual((await status()).available, []);
     assert.equal(windows().length, 0);
     assert.deepEqual((await open()).env, { KEPT: "1" });
-    agent.archivedAt = undefined;
+    agent.archivedAt = null;
     agent.workspaceId = scope.workspaceId;
   }
 });
@@ -111,7 +120,7 @@ test("a second conversation cannot open another approval window", async () => {
   const first = apply(["A"]);
   await entered.promise;
   const other = { agentId: "agent-2", workspaceId: scope.workspaceId };
-  const otherPaseo = { agents: { ref: () => ({ refresh: async () => ({ agent: { ...agent, id: other.agentId } }) }) } };
+  const otherPaseo = { agents: { ref: () => ({ refresh: async () => ({ agent: { ...agent, id: other.agentId }, project: null }) }) } };
   const revision = (await rpc["session.env"](other, { paseo: otherPaseo })).revision;
   const { id } = rpc["session.env.apply"]({ ...other, revision, names: ["B"] }, { paseo: otherPaseo });
   let result = rpc["session.env.status"]({ id }).result;
@@ -131,7 +140,7 @@ test("a conversation becoming busy during approval is not reloaded", async () =>
   assert.deepEqual((await open()).env, { KEPT: "1" });
 });
 
-test("refresh and close do not claim values are loaded", async () => {
+test("a refresh does not claim values are loaded", async () => {
   await apply(["A"]);
   await open({ reason: "refresh" });
   assert.equal((await status()).names, null);
@@ -139,6 +148,12 @@ test("refresh and close do not claim values are loaded", async () => {
 
 test("a reload without acknowledgement stays pending", async () => {
   reload = async () => { await open({ reason: "refresh" }); return null; };
+  assert.equal(await apply(["A"]), "pending");
+  assert.equal((await status()).names, null);
+});
+
+test("a reload that did not open the conversation stays pending", async () => {
+  reload = async () => snapshot();
   assert.equal(await apply(["A"]), "pending");
   assert.equal((await status()).names, null);
 });
@@ -170,8 +185,7 @@ test("an open cancelled during a read returns no values", async () => {
     if (file === "/usr/bin/security") return "ops_token\n";
     if (args[0] === "read") { entered.resolve(); return release.promise; }
   });
-  const request = { purpose: "interactive", agentId: AGENT, workspaceId: scope.workspaceId, cwd: "/repo", env: {}, capabilities: {} };
-  const opening = hooks["agent.open.before"]({ request }, { signal: controller.signal });
+  const opening = open({}, controller.signal);
   await entered.promise;
   controller.abort();
   release.resolve("value-a");
@@ -252,7 +266,7 @@ test("an approval ends when its reference, connection, project or workspace chan
 test("another conversation and an archived one do not get the values", async () => {
   await apply(["A"]);
   assert.deepEqual((await open({ agentId: "agent-2" })).env, { KEPT: "1" });
-  await hooks["agent.archive.after"]({ agent });
+  await hooks["agent.archive.after"]({ agent: hookAgent(), archivedAt: "2026-01-01T00:00:00Z" }, { paseo, signal: new AbortController().signal });
   assert.deepEqual((await open()).env, { KEPT: "1" });
 });
 
@@ -278,7 +292,7 @@ test("a busy conversation cannot request credentials", async () => {
 test("closing a conversation clears its loaded status", async () => {
   assert.equal(await apply(["A"]), "applied");
   assert.deepEqual((await status()).names, ["A"]);
-  await hooks["agent.close.after"]({ agent });
+  await hooks["agent.close.after"]({ agent: hookAgent() }, { paseo, signal: new AbortController().signal });
   assert.equal((await status()).names, null);
 });
 
@@ -312,7 +326,6 @@ test("the window shows hidden characters, and its script parses", async () => {
 test("an open that Paseo already gave up on reads nothing", async () => {
   await apply(["A"]);
   calls.length = 0;
-  const request = { purpose: "interactive", agentId: AGENT, workspaceId: scope.workspaceId, cwd: "/repo", capabilities: {} };
-  assert.equal(await hooks["agent.open.before"]({ request }, { signal: AbortSignal.abort() }), undefined);
+  assert.equal(await open({}, AbortSignal.abort()), undefined);
   assert.equal(calls.length, 0);
 });
