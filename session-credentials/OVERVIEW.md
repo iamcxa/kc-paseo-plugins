@@ -8,7 +8,7 @@ Use a macOS host with Paseo 0.21.1 or later, Git, the 1Password CLI, and a 1Pass
 
 ## Data access
 
-Paseo stores mappings and the optional project prompt, which goes to the agent provider. The daemon passes the Keychain token to the 1Password CLI. **Browse vault** displays field references and **Test** checks whether values can be read. Selected values enter the agent's environment, where the agent and its commands can read and use them.
+Paseo stores mappings and the optional project prompt, which goes to the agent provider. The daemon passes the Keychain token to the 1Password CLI. **Browse vault** reads one item at a time and displays its field names and **Test** checks whether values can be read. Selected values enter the agent's environment, where the agent and its commands can read and use them.
 
 The conversation approves what this plugin adds to the agent environment. The service account's vault permissions govern access in 1Password. Processes that run as the same macOS user share that user's operating-system permissions.
 

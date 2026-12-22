@@ -75,32 +75,28 @@ type ItemField = {
   section?: { id: string };
 };
 
-export async function listRefs(account: string, vault: string): Promise<string[]> {
+async function browse<T>(account: string, args: string[]): Promise<T> {
   const token = await readToken(account);
   if (!token) throw new Error("Save a service account token before browsing a vault.");
   try {
-    const items: { id: string; title: string }[] = JSON.parse(
-      await op(token, ["item", "list", "--vault", vault, "--format", "json"]),
-    );
-    const refs = new Set<string>();
-    for (const { id, title } of items) {
-      const item: { fields?: ItemField[] } = JSON.parse(
-        await op(token, ["item", "get", id, "--vault", vault, "--format", "json"]),
-      );
-      for (const field of item.fields ?? []) {
-        if (field.purpose === "NOTES") continue;
-        if (field.reference?.startsWith("op://")) {
-          refs.add(field.reference);
-        } else if (field.label) {
-          const section = field.section ? `${field.section.id}/` : "";
-          refs.add(`op://${vault}/${title}/${section}${field.label}`);
-        }
-      }
-    }
-    return [...refs];
+    return JSON.parse(await op(token, [...args, "--format", "json"]));
   } catch {
     throw new Error("Could not browse this vault. Check the 1Password connection and vault access.");
   }
+}
+
+export async function listItems(account: string, vault: string) {
+  const items = await browse<{ id: string; title: string }[]>(account, ["item", "list", "--vault", vault]);
+  return items.map(({ id, title }) => ({ id, title })).sort((a, b) => a.title.localeCompare(b.title));
+}
+
+export async function listFields(account: string, vault: string, item: { id: string; title: string }) {
+  const { fields = [] } = await browse<{ fields?: ItemField[] }>(account, ["item", "get", item.id, "--vault", vault]);
+  return fields.flatMap(({ label, purpose, reference, section }) => {
+    if (!label || purpose === "NOTES") return [];
+    const path = section ? `${section.id}/${label}` : label;
+    return [{ label, ref: reference?.startsWith("op://") ? reference : `op://${vault}/${item.title}/${path}` }];
+  });
 }
 
 export async function resolveProject(project: Project, signal?: AbortSignal) {

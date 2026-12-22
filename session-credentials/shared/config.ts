@@ -41,10 +41,20 @@ export const storeToken = defineRpc({
   output: tokenResult,
 });
 
-export const listRefs = defineRpc({
-  name: "vault.list-refs",
+export const listItems = defineRpc({
+  name: "vault.items",
   input: z.object({ serviceAccount: z.string().min(1), vault: z.string().min(1) }),
-  output: z.object({ refs: z.array(z.string()) }),
+  output: z.object({ items: z.array(z.object({ id: z.string(), title: z.string() })) }),
+});
+
+export const listFields = defineRpc({
+  name: "vault.fields",
+  input: z.object({
+    serviceAccount: z.string().min(1),
+    vault: z.string().min(1),
+    item: z.object({ id: z.string().regex(/^[A-Za-z0-9]+$/), title: z.string() }),
+  }),
+  output: z.object({ fields: z.array(z.object({ label: z.string(), ref: z.string() })) }),
 });
 
 export const testProject = defineRpc({
@@ -77,9 +87,3 @@ export const applySessionEnv = defineRpc({
   output: z.enum(["applied", "pending", "cancelled", "changed", "busy", "unavailable"]),
 });
 export type ApplyResult = z.output<typeof applySessionEnv.output>;
-
-export const importConductor = defineRpc({
-  name: "project.import-conductor",
-  input: z.object({ root: z.string().min(1) }),
-  output: z.object({ names: z.array(z.string()), prompt: z.string() }),
-});
