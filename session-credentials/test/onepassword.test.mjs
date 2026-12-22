@@ -3,6 +3,7 @@ import { test } from "node:test";
 import { answer, calls } from "./fakes.mjs";
 
 const { importEnv } = await import("../server/env-import.ts");
+const { createJobs } = await import("../server/jobs.ts");
 const { readFields, storeToken } = await import("../server/onepassword.ts");
 
 const TOKEN = 'ops_new"token';
@@ -25,12 +26,13 @@ test("a token that does not work is not saved", async () => {
   }
 });
 
-test("reads use the saved token, not a Connect server from the environment", async () => {
+test("reads use the saved token, not the host's own op settings", async () => {
   process.env.OP_CONNECT_HOST = "https://connect.example";
+  process.env.OP_ACCOUNT = "other";
   answer(({ file }) => file === "/usr/bin/security" ? "ops_saved\n" : "value");
   assert.deepEqual({ ...await readFields("team", [{ name: "A", ref: "op://dev/app/A" }]) }, { A: "value" });
   assert.equal(calls.at(-1).env.OP_SERVICE_ACCOUNT_TOKEN, "ops_saved");
-  assert.ok(!("OP_CONNECT_HOST" in calls.at(-1).env));
+  assert.deepEqual(Object.keys(calls.at(-1).env).filter((key) => key.startsWith("OP_")), ["OP_SERVICE_ACCOUNT_TOKEN"]);
   assert.ok(!inArguments("ops_saved"));
 });
 
@@ -61,4 +63,17 @@ test("import refuses a title the vault already has", async () => {
   answer(vault([{ id: "i1", title: "App Env" }]));
   assert.match((await importEnv(input)).error, /already exists/);
   assert.ok(!calls.some(({ args }) => args.includes("create")));
+});
+
+test("output op garbles after saving never reaches the client", async () => {
+  const reply = vault([]);
+  answer((call) => call.args.includes("create") ? "secret-a is not JSON" : reply(call));
+  assert.deepEqual(await importEnv(input), { variables: [{ name: "A", ref: "op://dev/app env/A" }] });
+});
+
+test("a job that fails ends as lost", async () => {
+  const jobs = createJobs("lost");
+  const job = jobs.start(Promise.reject(new Error("failed")));
+  await new Promise(setImmediate);
+  assert.deepEqual(jobs.read(job), { result: "lost" });
 });

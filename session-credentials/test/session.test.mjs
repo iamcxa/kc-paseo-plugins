@@ -152,3 +152,11 @@ test("the window shows hidden characters, and its script parses", async () => {
   assert.doesNotMatch(args.at(-1), /\u202e/);
   assert.equal(typeof new Function(`return ${args[3]}`)(), "function");
 });
+
+test("an open that Paseo already gave up on reads nothing", async () => {
+  await apply(["A"]);
+  calls.length = 0;
+  const request = { purpose: "interactive", agentId: AGENT, workspaceId: scope.workspaceId, cwd: "/repo", capabilities: {} };
+  assert.equal(await hooks["agent.open.before"]({ request }, { signal: AbortSignal.abort() }), undefined);
+  assert.equal(calls.length, 0);
+});
