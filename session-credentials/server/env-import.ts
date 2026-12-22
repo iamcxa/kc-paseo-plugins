@@ -1,16 +1,16 @@
-import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import type { importStatus as statusRpc, startImport as startRpc } from "../shared/config";
+import { createJobs } from "./jobs";
 import { createItem, listItems, vaultId } from "./onepassword";
 
 type Status = z.output<typeof statusRpc.output>;
-const jobs = new Map<string, Status>();
+const jobs = createJobs<Status>();
 
 async function run({ accountId, serviceAccount, vault, title, entries }: z.output<typeof startRpc.input>): Promise<Status> {
   try {
     // op:// references use the title, so it has to be unique in the vault.
     if ((await listItems(serviceAccount, vault)).some((item) => item.title.toLowerCase() === title.toLowerCase())) {
-      return { state: "failed", message: `${title} already exists in this vault. Choose another item name.` };
+      return { state: "failed", message: `${title} already exists in this vault. If an earlier import saved it, use Add from 1Password. Otherwise choose another name.` };
     }
     const id = await vaultId(serviceAccount, vault);
     return { state: "saved", variables: await createItem(accountId, { id, name: vault }, title, entries) };
@@ -19,16 +19,10 @@ async function run({ accountId, serviceAccount, vault, title, entries }: z.outpu
   }
 }
 
-export function startImport(input: z.output<typeof startRpc.input>): string {
-  const id = randomUUID();
-  jobs.set(id, { state: "waiting" });
-  void run(input).then((status) => {
-    jobs.set(id, status);
-    setTimeout(() => jobs.delete(id), 10 * 60_000).unref();
-  });
-  return id;
-}
+export const startImport = (input: z.output<typeof startRpc.input>) => jobs.start(run(input));
 
 export function importStatus(id: string): Status {
-  return jobs.get(id) ?? { state: "failed", message: "The import was interrupted. Check 1Password before trying again." };
+  const status = jobs.read(id);
+  if (status === undefined) return { state: "failed", message: "The import was interrupted. Check 1Password before trying again." };
+  return status ?? { state: "waiting" };
 }

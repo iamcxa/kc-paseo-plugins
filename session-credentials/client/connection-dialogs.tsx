@@ -2,14 +2,15 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { View } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
-import { TextInput } from "@getpaseo/plugin/client/ui";
+import { ExternalLink, TextInput } from "@getpaseo/plugin/client/ui";
 import { storeToken } from "../shared/config";
 import { Button, Choice, Dialog, inputStyle, Note, type Surface } from "./controls";
 import { checkKey, tokenKey, tokenLabel, useToken } from "./queries";
 
 /** Adds a connection, or replaces the token of an existing one. */
-export function TokenDialog({ host, theme, connection, onSaved, onClose }: Surface & {
+export function TokenDialog({ host, theme, connection, connections, onSaved, onClose }: Surface & {
   connection?: string;
+  connections: string[];
   onSaved(name: string): void;
   onClose(): void;
 }) {
@@ -21,12 +22,15 @@ export function TokenDialog({ host, theme, connection, onSaved, onClose }: Surfa
   const store = useMutation({
     mutationFn: () => save({ serviceAccount: account, token }),
     onSuccess: (status) => {
+      // The host keeps the earlier token when the new one fails.
+      if (status.state !== "ok") return;
       cache.setQueryData(tokenKey(host.id, account), status);
       void cache.invalidateQueries({ queryKey: checkKey(host.id, account) });
-      if (status.state === "ok") onSaved(account);
+      onSaved(account);
     },
   });
-  const problem = store.error?.message ?? (store.data && store.data.state !== "ok" ? tokenLabel[store.data.state] : null);
+  const used = !connection && connections.includes(account);
+  const problem = used ? `${account} already exists. Use Replace token to change it.` : store.error?.message ?? (store.data && store.data.state !== "ok" ? tokenLabel[store.data.state] : null);
   return (
     <Dialog
       title={connection ? `Replace the token for ${connection}` : "Add a 1Password connection"}
@@ -37,7 +41,7 @@ export function TokenDialog({ host, theme, connection, onSaved, onClose }: Surfa
           theme={theme}
           primary
           label={store.isPending ? "Connecting…" : "Connect"}
-          disabled={!account || !token.trim() || store.isPending}
+          disabled={!account || used || !token.trim() || store.isPending}
           onPress={() => store.mutate()}
         />
       </>}
@@ -66,6 +70,9 @@ export function TokenDialog({ host, theme, connection, onSaved, onClose }: Surfa
         style={inputStyle(theme)}
       />
       <Note theme={theme}>Stored in the macOS Keychain on this Paseo host. Read access to the vault is enough.</Note>
+      {connection ? null : (
+        <ExternalLink href="https://developer.1password.com/docs/service-accounts/get-started">How to create a service account</ExternalLink>
+      )}
       {problem ? <Note theme={theme} danger>{problem}</Note> : null}
     </Dialog>
   );
@@ -88,14 +95,14 @@ export function ConnectionPicker({ connections, serviceAccount, vault, onPick, o
   const chosen = vaults.includes(picked) ? picked : only;
   return (
     <Dialog
-      title="Choose a connection and vault"
+      title="Connect to 1Password"
       onClose={onClose}
       footer={<>
         <Button theme={theme} label="Cancel" onPress={onClose} />
         <Button theme={theme} primary label="Use this vault" disabled={!chosen} onPress={() => onPick(account, chosen)} />
       </>}
     >
-      <Note theme={theme}>Connection</Note>
+      <Note theme={theme}>Choose a connection</Note>
       {connections.map((name) => (
         <Choice key={name} theme={theme} label={name} selected={name === account} onPress={() => setAccount(name)} />
       ))}
@@ -103,7 +110,7 @@ export function ConnectionPicker({ connections, serviceAccount, vault, onPick, o
       <View style={{ alignItems: "flex-start" }}>
         <Button theme={theme} label="Add connection" onPress={onAdd} />
       </View>
-      {account ? <Note theme={theme}>Vault</Note> : null}
+      {account ? <Note theme={theme}>Choose a vault</Note> : null}
       {account && token.isPending ? <Note theme={theme}>Loading vaults…</Note> : null}
       {token.data && token.data.state !== "ok" ? <Note theme={theme} danger>{tokenLabel[token.data.state]}</Note> : null}
       {vaults.map((name) => (

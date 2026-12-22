@@ -22,12 +22,13 @@ export function Button({ theme, label, accessibilityLabel, onPress, disabled, pr
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      style={{
-        minHeight: 34, justifyContent: "center", paddingHorizontal: 12, borderRadius: 8, borderWidth: 1,
-        borderColor: primary ? accent : border, backgroundColor: primary ? accent : "transparent", opacity: disabled ? 0.4 : 1,
-      }}
+      style={({ pressed }) => ({
+        minHeight: 34, justifyContent: "center", paddingHorizontal: 14, borderRadius: 17, borderWidth: 1,
+        borderColor: primary ? accent : border, backgroundColor: primary ? accent : "transparent",
+        opacity: disabled ? 0.4 : pressed ? 0.7 : 1,
+      })}
     >
-      <Text style={{ color: primary ? accentForeground : foreground, fontSize: 14 }}>{label}</Text>
+      <Text style={{ color: primary ? accentForeground : foreground, fontSize: 14, fontWeight: "500" }}>{label}</Text>
     </Pressable>
   );
 }
@@ -73,25 +74,29 @@ export function Dialog({ title, onClose, footer, fill, children }: {
   );
 }
 
+/** A radio option when `selected` is given, otherwise a row that opens something. */
 export function Choice({ theme, label, hint, selected, onPress }: {
   theme: Theme; label: string; hint?: string; selected?: boolean; onPress(): void;
 }) {
   return (
     <Pressable
-      accessibilityRole="radio"
+      accessibilityRole={selected === undefined ? "button" : "radio"}
       accessibilityLabel={label}
-      accessibilityState={{ checked: Boolean(selected) }}
+      accessibilityState={selected === undefined ? undefined : { checked: selected }}
       onPress={onPress}
       style={{
-        minHeight: 44, flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 8,
+        minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8,
         borderBottomWidth: 1, borderBottomColor: theme.colors.border,
       }}
     >
+      {selected === undefined ? null : (
+        <Icon name={selected ? "CircleCheck" : "Circle"} size={18} color={selected ? theme.colors.accent : theme.colors.foregroundMuted} />
+      )}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text style={{ color: theme.colors.foreground, fontSize: 14 }}>{label}</Text>
         {hint ? <Note theme={theme}>{hint}</Note> : null}
       </View>
-      {selected ? <Icon name="Check" size={16} color={theme.colors.accent} /> : null}
+      {selected === undefined ? <Icon name="ChevronRight" size={16} color={theme.colors.foregroundMuted} /> : null}
     </Pressable>
   );
 }

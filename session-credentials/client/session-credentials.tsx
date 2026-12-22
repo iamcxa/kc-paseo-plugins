@@ -3,18 +3,20 @@ import { type ReactNode, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { type PluginComposerPillItemProps, type PluginPopoverProps, useRpc } from "@getpaseo/plugin/client";
 import { ComposerPill, Icon, ScrollView } from "@getpaseo/plugin/client/ui";
-import { applySessionEnv, sessionEnv, type ApplyResult, type SessionCredentials, type SessionScope } from "../shared/config";
-import { basename } from "./project-page";
+import { applySessionEnv, applyStatus, sessionEnv, type ApplyResult, type SessionCredentials, type SessionScope } from "../shared/config";
+import { basename, shortPath } from "./project-page";
 import { requestProject } from "./requested-project";
 
 type Theme = PluginPopoverProps["theme"];
 
 const messages: Record<ApplyResult, string> = {
   applied: "",
-  pending: "Selection saved. Reload to apply it.",
+  pending: "Selection saved. Select Apply and reload again.",
   cancelled: "Approval cancelled.",
   changed: "Mappings changed. Review your selection.",
   busy: "Wait until this conversation is idle.",
+  confirming: "Another approval is open on the host.",
+  unknown: "Could not confirm the change.",
   unavailable: "This host cannot apply credentials to this conversation.",
 };
 
@@ -34,7 +36,7 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
   mappingsAction?: ReactNode;
   apply(names: string[], revision: string): void;
 }) {
-  const { approved, available, busy, names, revision, root } = state;
+  const { approved, available, busy, failed, names, revision, root } = state;
   const [picked, setPicked] = useState(approved);
   const loaded = names ?? [];
   const rows = [...new Set([...available, ...loaded])].sort();
@@ -43,13 +45,15 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
   const reloadWithoutCredentials = hasAction && names === null && picked.length === 0;
   const needsReload = changed || reloadWithoutCredentials;
   const canApply = hasAction && needsReload && !busy && !applying;
-  const { accent, accentForeground, border, foreground, foregroundMuted, surface1, surface2, statusSuccess, statusWarning } = theme.colors;
+  const { accent, accentForeground, border, foreground, foregroundMuted, surface1, surface2, statusDanger, statusSuccess, statusWarning } = theme.colors;
   const muted = { color: foregroundMuted, fontSize: theme.fontSize?.sm ?? 12 };
 
-  let status = names === null ? "Load status unknown" : loaded.length === 0 ? "No credentials loaded" : "";
+  let status = names === null ? "Reload to confirm what is loaded" : loaded.length === 0 ? "No credentials loaded" : "";
   if (needsReload && busy) status = "Wait until this conversation is idle";
+  else if (!sameNames(picked, approved)) status = "Changes apply after reload";
+  else if (failed.length) status = "1Password did not return every field";
   else if (changed) status = "Changes apply after reload";
-  if (applying) status = "Applying…";
+  if (applying) status = "Applying… Approve on the host if asked";
   if (notice) status = notice;
 
   if (rows.length === 0 && !reloadWithoutCredentials) {
@@ -67,7 +71,7 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
             <Text style={{ color: foreground, fontSize: theme.fontSize?.base ?? 14 }}>
               {root ? `No variables for ${basename(root)}` : "This conversation is not in a Git project."}
             </Text>
-            {root ? <Text style={muted}>{root}</Text> : null}
+            {root ? <Text style={muted}>{shortPath(root)}</Text> : null}
           </View>
         )}
         {notice ? <Text accessibilityLiveRegion="polite" style={muted}>{notice}</Text> : null}
@@ -94,11 +98,13 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
 
   return (
     <>
-      {rows.length > 0 && <ScrollView style={{ maxHeight: 222, minHeight: 0, flexShrink: 1, backgroundColor: surface1, borderRadius: 8 }}>
+      {rows.length > 0 && <ScrollView style={{ maxHeight: 246, minHeight: 0, flexShrink: 1, backgroundColor: surface1, borderRadius: 8 }}>
         {rows.map((name, index) => {
           const checked = picked.includes(name);
           const isLoaded = loaded.includes(name);
-          const label = isLoaded ? "Loaded" : approved.includes(name) ? "Pending" : "";
+          const isFailed = failed.includes(name) && approved.includes(name);
+          const label = isLoaded ? "Loaded" : isFailed ? "Cannot be read" : approved.includes(name) ? "Pending" : "";
+          const labelColor = isLoaded ? statusSuccess : isFailed ? statusDanger : statusWarning;
           const disabled = applying || !available.includes(name);
           return (
             <Pressable
@@ -125,7 +131,7 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
               <Text style={[styles.name, { color: foreground, fontSize: theme.fontSize?.code ?? 13 }]}>
                 {name}
               </Text>
-              {label ? <Text style={[muted, { color: isLoaded ? statusSuccess : statusWarning }]}>{label}</Text> : null}
+              {label ? <Text style={[muted, { color: labelColor }]}>{label}</Text> : null}
             </Pressable>
           );
         })}
@@ -160,11 +166,23 @@ function CredentialsPopover({ agentId, workspaceId, host, layout, theme, close, 
   });
   const mutation = useMutation({
     mutationFn: (selection: { names: string[]; revision: string }) => write({ ...scope, ...selection }),
-    onSettled: () => query.refetch(),
   });
+  const poll = useRpc(applyStatus);
+  const jobId = mutation.data?.id;
+  const job = useQuery({
+    queryKey: ["project-env", "apply", host.id, jobId],
+    queryFn: async () => {
+      const { result } = await poll({ id: jobId ?? "" });
+      if (result) await query.refetch();
+      return result;
+    },
+    enabled: Boolean(jobId),
+    refetchInterval: ({ state }) => state.data ? false : 1000,
+  });
+  const applying = mutation.isPending || (Boolean(jobId) && !job.data);
   const { foreground, foregroundMuted, surface1, surface2 } = theme.colors;
   const state = query.data;
-  const notice = mutation.isError ? "Could not confirm the change." : mutation.data ? messages[mutation.data] : "";
+  const notice = mutation.isError ? messages.unknown : job.data ? messages[job.data] : "";
   const mappingBackground = layout.compact ? "transparent" : surface1;
   const mappingsAction = (
     <Pressable
@@ -204,7 +222,7 @@ function CredentialsPopover({ agentId, workspaceId, host, layout, theme, close, 
           key={state.revision}
           state={state}
           theme={theme}
-          applying={mutation.isPending}
+          applying={applying}
           notice={notice}
           mappingsAction={layout.compact ? mappingsAction : undefined}
           apply={(names, revision) => mutation.mutate({ names, revision })}
@@ -226,14 +244,21 @@ export function SessionCredentialsPill({ agentId, workspaceId, host, layout, ope
       retry: false,
     }),
   });
+  const { data } = useQuery({
+    queryKey: credentialsKey(host.id, scope),
+    queryFn: () => read(scope),
+    staleTime: 30_000,
+    retry: false,
+  });
+  const count = data?.names?.length ?? 0;
   const open = () => openPopover((props) => (
     <CredentialsPopover {...props} {...scope} openMappings={openMappings} />
   ));
   return (
     <ComposerPill
       icon="KeyRound"
-      label={prepare.isPending ? "Loading…" : "Credentials"}
-      title="Manage session credentials"
+      label={prepare.isPending ? "Loading…" : count ? `Credentials · ${count}` : "Credentials"}
+      title={count ? `Session credentials, ${count} loaded` : "Session credentials"}
       disabled={prepare.isPending}
       onPress={() => {
         // The sheet measures its content on open.

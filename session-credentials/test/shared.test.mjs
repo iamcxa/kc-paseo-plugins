@@ -14,6 +14,11 @@ test("parseEnv reads quotes, comments, exports and multiline values", () => {
   });
 });
 
+test("parseEnv keeps backslashes that are not escapes", () => {
+  const text = ["A=", '"C:', String.raw`\data\$x \"q\""`, "\nB=`one\ntwo`"].join("");
+  assert.deepEqual(parseEnv(text), [{ name: "A", value: String.raw`C:\data$x "q"` }, { name: "B", value: "one\ntwo" }]);
+});
+
 test("defaultName keeps the field name unless it cannot identify the secret", () => {
   assert.equal(defaultName("Netlify", "ABC"), "ABC");
   assert.equal(defaultName("Netlify", "api_key"), "api_key");

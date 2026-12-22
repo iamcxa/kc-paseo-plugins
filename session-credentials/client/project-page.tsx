@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { Icon, SettingsCard, SettingsSection, TextInput } from "@getpaseo/plugin/client/ui";
+import { Icon, SettingsAction, SettingsCard, SettingsSection, TextInput } from "@getpaseo/plugin/client/ui";
 import type { Project, Variable } from "../shared/config";
 import { nameError, sourceOf } from "../shared/names";
 import { Button, Dialog, IconButton, inputStyle, Note, type Surface } from "./controls";
@@ -10,9 +10,14 @@ import { EnvImport } from "./env-import";
 import { checkKey, tokenLabel, useFieldCheck, useToken } from "./queries";
 import { VaultPicker } from "./vault-picker";
 
+export const shortPath = (path: string) => path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
+/** Identifies a row by its field, so a rename keeps the row and pending actions still find it. */
+const keyOf = (list: Variable[], index: number) =>
+  `${list.slice(0, index).filter((v) => v.ref === list[index].ref).length} ${list[index].ref}`;
+const indexOf = (list: Variable[], key: string) => list.findIndex((_, index) => keyOf(list, index) === key);
 export const basename = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 
-type Open = { kind: "connection" | "token" | "vault" | "env" | "prompt" } | { kind: "replace"; name: string };
+type Open = { kind: "connection"; account?: string } | { kind: "token" | "vault" | "env" | "prompt" } | { kind: "replace"; key: string; name: string };
 
 function VariableRow({ variable, serviceAccount, taken, first, onRename, onReplace, onRemove, ...surface }: Surface & {
   variable: Variable;
@@ -25,8 +30,9 @@ function VariableRow({ variable, serviceAccount, taken, first, onRename, onRepla
 }) {
   const { host, theme, layout } = surface;
   const [name, setName] = useState(variable.name);
+  useEffect(() => setName(variable.name), [variable.name]);
   const [more, setMore] = useState(false);
-  const check = useFieldCheck(host.id, serviceAccount, variable);
+  const check = useFieldCheck(host.id, serviceAccount, variable.ref);
   const { colors } = theme;
   const { item, field } = sourceOf(variable.ref);
   const error = name === variable.name ? null : nameError(name, taken);
@@ -83,7 +89,8 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
   onBack(): void;
 }) {
   const { host, theme } = surface;
-  const [open, setOpen] = useState<Open | null>(project.serviceAccount && project.vault ? null : { kind: "connection" });
+  const connect: Open = { kind: connections.length ? "connection" : "token" };
+  const [open, setOpen] = useState<Open | null>(project.serviceAccount && project.vault ? null : connect);
   const [undo, setUndo] = useState<{ text: string; revert(variables: Variable[]): Variable[] } | null>(null);
   const [prompt, setPrompt] = useState(project.prompt);
   const cache = useQueryClient();
@@ -99,19 +106,27 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
     setUndo(null);
     close();
   };
-  const rename = (from: string, to: string) => {
-    const swap = (a: string, b: string) => (list: Variable[]) =>
-      list.some((v) => v.name === b) ? list : list.map((v) => v.name === a ? { ...v, name: b } : v);
-    setVariables(swap(from, to));
-    setUndo({ text: `Renamed ${from} to ${to}`, revert: swap(to, from) });
-  };
-  const remove = (variable: Variable, index: number) => {
-    setVariables((before) => before.filter((v) => v.name !== variable.name));
+  // Edits are queued, so each one finds its variable and records its undo in the list it changes.
+  const rename = (key: string, to: string) => setVariables((list) => {
+    const index = indexOf(list, key);
+    if (index < 0 || list.some((v) => v.name === to)) return list;
+    const from = list[index].name;
+    setUndo({
+      text: `Renamed ${from} to ${to}`,
+      revert: (now) => now.some((v) => v.name === from) ? now : now.map((v) => v.name === to ? { ...v, name: from } : v),
+    });
+    return list.with(index, { ...list[index], name: to });
+  });
+  const remove = (key: string) => setVariables((list) => {
+    const index = indexOf(list, key);
+    if (index < 0) return list;
+    const variable = list[index];
     setUndo({
       text: `Removed ${variable.name}`,
-      revert: (list) => list.some((v) => v.name === variable.name) ? list : list.toSpliced(index, 0, variable),
+      revert: (now) => now.some((v) => v.name === variable.name) ? now : now.toSpliced(index, 0, variable),
     });
-  };
+    return list.toSpliced(index, 1);
+  });
   const picking = open?.kind === "vault" || open?.kind === "replace";
 
   return (
@@ -120,29 +135,25 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
         accessibilityRole="button"
         accessibilityLabel="Back to projects"
         onPress={onBack}
-        style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 4 }}
+        style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 4, paddingLeft: 4 }}
       >
         <Icon name="ChevronLeft" size={16} color={colors.foregroundMuted} />
         <Text style={{ color: colors.foregroundMuted, fontSize: 14 }}>Projects</Text>
       </Pressable>
-      <View style={{ gap: 2, paddingBottom: 16 }}>
+      <View style={{ gap: 2, paddingBottom: 16, paddingLeft: 4 }}>
         <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 18, fontWeight: "600" }}>{basename(project.root)}</Text>
-        <Note theme={theme}>{project.root}</Note>
+        <Note theme={theme}>{shortPath(project.root)}</Note>
       </View>
 
       <SettingsSection title="1Password">
         <SettingsCard>
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 16 }}>
-            <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-              <Text style={{ color: colors.foreground, fontSize: 14 }}>{project.serviceAccount || "Not connected"}</Text>
-              {project.serviceAccount ? (
-                <Note theme={theme} danger={token.data && token.data.state !== "ok"}>
-                  {token.data && token.data.state !== "ok" ? tokenLabel[token.data.state] : `Vault: ${project.vault || "not chosen"}`}
-                </Note>
-              ) : null}
-            </View>
-            <Button theme={theme} label={project.serviceAccount ? "Change" : "Connect"} onPress={() => setOpen({ kind: "connection" })} />
-          </View>
+          <SettingsAction
+            label={project.serviceAccount || "Not connected"}
+            hint={project.serviceAccount ? `Vault: ${project.vault || "not chosen"}` : "Choose the vault that holds this project's credentials."}
+            error={token.data && token.data.state !== "ok" ? tokenLabel[token.data.state] : null}
+            actionLabel={project.serviceAccount ? "Change" : "Connect"}
+            onPress={() => setOpen(connect)}
+          />
         </SettingsCard>
       </SettingsSection>
 
@@ -165,14 +176,14 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
           {project.variables.map((variable, index) => (
             <VariableRow
               {...surface}
-              key={`${variable.name}\n${variable.ref}`}
+              key={keyOf(project.variables, index)}
               first={index === 0}
               variable={variable}
               serviceAccount={project.serviceAccount}
               taken={names.filter((name) => name !== variable.name)}
-              onRename={(name) => rename(variable.name, name)}
-              onReplace={() => setOpen({ kind: "replace", name: variable.name })}
-              onRemove={() => remove(variable, index)}
+              onRename={(name) => rename(keyOf(project.variables, index), name)}
+              onReplace={() => setOpen({ kind: "replace", key: keyOf(project.variables, index), name: variable.name })}
+              onRemove={() => remove(keyOf(project.variables, index))}
             />
           ))}
           {project.variables.length ? null : (
@@ -185,21 +196,35 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
             <Button theme={theme} label="Undo" onPress={() => { setVariables(undo.revert); setUndo(null); }} />
           </View>
         ) : null}
-        <Note theme={theme}>Changes save automatically. Use Credentials in a conversation to choose what to load.</Note>
-      </SettingsSection>
-
-      <SettingsSection title="More">
-        <SettingsCard>
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8, padding: 16 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Note theme={theme}>Changes save automatically. Use Credentials in a conversation to choose what to load.</Note>
+          </View>
+          {project.variables.length ? (
             <Button
               theme={theme}
-              label="Check all again"
-              disabled={!project.variables.length}
+              label="Check again"
+              accessibilityLabel="Check all fields again"
               onPress={() => void cache.invalidateQueries({ queryKey: checkKey(host.id, project.serviceAccount) })}
             />
-            <Button theme={theme} label="Default prompt" onPress={() => { setPrompt(project.prompt); setOpen({ kind: "prompt" }); }} />
-            <Button theme={theme} label="Remove project" onPress={onRemove} />
-          </View>
+          ) : null}
+        </View>
+      </SettingsSection>
+
+      <SettingsSection title="Project">
+        <SettingsCard>
+          <SettingsAction
+            label="Default prompt"
+            hint={project.prompt.trim() || "Add instructions to the system prompt of new agents in this project."}
+            actionLabel="Edit"
+            onPress={() => { setPrompt(project.prompt); setOpen({ kind: "prompt" }); }}
+          />
+          <SettingsAction
+            label="Remove project"
+            hint="Removes its variables from Paseo. 1Password stays unchanged."
+            actionLabel="Remove"
+            onPress={onRemove}
+          />
         </SettingsCard>
       </SettingsSection>
 
@@ -207,7 +232,7 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
         <ConnectionPicker
           {...surface}
           connections={connections}
-          serviceAccount={project.serviceAccount}
+          serviceAccount={open.account ?? project.serviceAccount}
           vault={project.vault}
           onPick={(serviceAccount, vault) => { onChange((current) => ({ ...current, serviceAccount, vault })); close(); }}
           onAdd={() => setOpen({ kind: "token" })}
@@ -217,8 +242,9 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
       {open?.kind === "token" ? (
         <TokenDialog
           {...surface}
-          onSaved={(name) => { onAddConnection(name); setOpen({ kind: "connection" }); }}
-          onClose={() => setOpen({ kind: "connection" })}
+          connections={connections}
+          onSaved={(name) => { onAddConnection(name); setOpen({ kind: "connection", account: name }); }}
+          onClose={() => setOpen(connections.length ? connect : null)}
         />
       ) : null}
       {picking ? (
@@ -227,10 +253,10 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
           serviceAccount={project.serviceAccount}
           vault={project.vault}
           replacing={open.kind === "replace" ? open.name : null}
-          taken={names}
+          existing={project.variables}
           onAdd={add}
           onReplace={(ref) => {
-            if (open.kind === "replace") setVariables((before) => before.map((v) => v.name === open.name ? { ...v, ref } : v));
+            if (open.kind === "replace") setVariables((before) => before.map((v, index) => keyOf(before, index) === open.key ? { ...v, ref } : v));
             setUndo(null);
             close();
           }}

@@ -61,12 +61,10 @@ export const listFields = defineRpc({
   output: z.object({ fields: z.array(z.object({ label: z.string(), ref: z.string() })) }),
 });
 
-export const testProject = defineRpc({
-  name: "project.test",
-  input: z.object({ project }),
-  output: z.object({
-    results: z.array(z.object({ name: z.string(), ok: z.boolean(), error: z.string().optional() })),
-  }),
+export const checkField = defineRpc({
+  name: "field.check",
+  input: z.object({ serviceAccount: z.string().min(1), ref: variable.shape.ref }),
+  output: z.object({ ok: z.boolean() }),
 });
 
 const sessionScope = z.object({ agentId: z.string().min(1), workspaceId: z.string().min(1) });
@@ -78,6 +76,8 @@ export const sessionEnv = defineRpc({
   output: z.object({
     root: z.string().nullable(),
     names: z.array(variableName).nullable(),
+    /** Approved, but 1Password did not return a value at the last open. */
+    failed: z.array(variableName),
     available: z.array(variableName),
     approved: z.array(variableName),
     revision: z.string().nullable(),
@@ -89,9 +89,17 @@ export type SessionCredentials = z.output<typeof sessionEnv.output>;
 export const applySessionEnv = defineRpc({
   name: "session.env.apply",
   input: sessionScope.extend({ names: z.array(variableName), revision: z.string().min(1) }),
-  output: z.enum(["applied", "pending", "cancelled", "changed", "busy", "unavailable"]),
+  output: z.object({ id: z.string() }),
 });
-export type ApplyResult = z.output<typeof applySessionEnv.output>;
+
+const applyResult = z.enum(["applied", "pending", "cancelled", "changed", "busy", "confirming", "unavailable", "unknown"]);
+export type ApplyResult = z.output<typeof applyResult>;
+
+export const applyStatus = defineRpc({
+  name: "session.env.status",
+  input: z.object({ id: z.string() }),
+  output: z.object({ result: applyResult.nullable() }),
+});
 
 export const projectRoots = defineRpc({
   name: "project.roots",
@@ -108,7 +116,6 @@ export const listAccounts = defineRpc({
 /** Slashes and quotes would break the op:// reference to the new item. */
 export const itemTitle = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9 ._-]*$/);
 
-// Approval can outlast an RPC, so the import runs as a job the client polls.
 export const startImport = defineRpc({
   name: "env.import.start",
   input: z.object({

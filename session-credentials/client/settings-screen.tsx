@@ -2,11 +2,11 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { type PluginSurfaceProps, type SettingsState, usePaseo, useRpc, useSettings } from "@getpaseo/plugin/client";
-import { Icon, SettingsAction, SettingsCard, SettingsSection, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { Icon, SettingsAction, SettingsCard, SettingsRow, SettingsSection, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { type Project, projectRoots, settingsDocument } from "../shared/config";
 import { Button, Choice, Dialog, inputStyle, Note, type Surface } from "./controls";
 import { TokenDialog } from "./connection-dialogs";
-import { basename, ProjectPage } from "./project-page";
+import { basename, ProjectPage, shortPath } from "./project-page";
 import { checkKey, tokenLabel, useToken } from "./queries";
 import { requestProject, useRequestedProject } from "./requested-project";
 
@@ -15,6 +15,11 @@ type Ready = Extract<Settings, { status: "ready" }>;
 type Values = Ready["values"];
 
 const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+/** Lists the projects' connections too, so one stays visible after its last project is removed. */
+const withConnections = (values: Values): Values => ({
+  ...values,
+  connections: [...new Set([...values.connections, ...values.projects.map((p) => p.serviceAccount)])].filter(Boolean).sort(),
+});
 const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
 
 /** Applies edits one at a time, each to the newest saved document. */
@@ -27,7 +32,7 @@ function useCommit(settings: Settings) {
     queue.current = queue.current.then(async () => {
       for (const retry of [true, false]) {
         const current = latest.current;
-        if (current.status === "ready" && await current.save(update(current.values), current.revision)) {
+        if (current.status === "ready" && await current.save(update(withConnections(current.values)), current.revision)) {
           await settled();
           return;
         }
@@ -75,7 +80,7 @@ function AddProject({ configured, onPick, onClose, host, theme }: Surface & {
       {isError ? <Note theme={theme} danger>Could not load projects.</Note> : null}
       {data && !roots.length ? <Note theme={theme}>No projects to add.</Note> : null}
       <View>
-        {roots.map((root) => <Choice key={root} theme={theme} label={basename(root)} hint={root} onPress={() => onPick(root)} />)}
+        {roots.map((root) => <Choice key={root} theme={theme} label={basename(root)} hint={shortPath(root)} onPress={() => onPick(root)} />)}
       </View>
     </Dialog>
   );
@@ -96,7 +101,7 @@ function ProjectRow({ project, first, onPress, host, theme }: Surface & { projec
     >
       <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
         <Text style={{ color: colors.foreground, fontSize: 14 }}>{basename(project.root)}</Text>
-        <Note theme={theme}>{project.root}</Note>
+        <Note theme={theme}>{shortPath(project.root)}</Note>
         <Note theme={theme}>{`${plural(project.variables.length, "variable")} · ${project.serviceAccount || "Not connected"}`}</Note>
       </View>
       {failed ? <Note theme={theme} danger>{`${failed} cannot be read`}</Note> : null}
@@ -105,23 +110,23 @@ function ProjectRow({ project, first, onPress, host, theme }: Surface & { projec
   );
 }
 
-function ConnectionRow({ name, uses, first, onReplace, onRemove, host, theme }: Surface & {
-  name: string; uses: number; first: boolean; onReplace(): void; onRemove(): void;
+function ConnectionRow({ name, uses, onReplace, onRemove, host, theme }: Surface & {
+  name: string; uses: number; onReplace(): void; onRemove(): void;
 }) {
   const token = useToken(host.id, name);
-  const { colors } = theme;
   const state = token.data?.state;
+  const usage = uses ? `used by ${plural(uses, "project")}` : "not used";
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, padding: 16, borderTopWidth: first ? 0 : 1, borderTopColor: colors.border }}>
-      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
-        <Text style={{ color: colors.foreground, fontSize: 14 }}>{name}</Text>
-        <Note theme={theme} danger={Boolean(state && state !== "ok")}>
-          {`${state ? tokenLabel[state] : "Checking…"} · ${uses ? `used by ${plural(uses, "project")}` : "not used"}`}
-        </Note>
+    <SettingsRow
+      label={name}
+      hint={`${!state ? "Checking…" : state === "ok" ? tokenLabel.ok : "Not connected"} · ${usage}`}
+      error={state && state !== "ok" ? tokenLabel[state] : null}
+    >
+      <View style={{ flexDirection: "row", gap: 8 }}>
+        {uses ? null : <Button theme={theme} label="Remove" accessibilityLabel={`Remove ${name}`} onPress={onRemove} />}
+        <Button theme={theme} label="Replace token" accessibilityLabel={`Replace token for ${name}`} onPress={onReplace} />
       </View>
-      {uses ? null : <Button theme={theme} label="Remove" accessibilityLabel={`Remove ${name}`} onPress={onRemove} />}
-      <Button theme={theme} label="Replace token" accessibilityLabel={`Replace token for ${name}`} onPress={onReplace} />
-    </View>
+    </SettingsRow>
   );
 }
 
@@ -133,8 +138,7 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
   const [forgotten, setForgotten] = useState<string | null>(null);
   const commit = useCommit(settings);
   const { theme } = surface;
-  const { projects, connections: saved } = settings.values;
-  const connections = [...new Set([...saved, ...projects.map((p) => p.serviceAccount)])].filter(Boolean).sort();
+  const { projects, connections } = withConnections(settings.values);
   const addConnection = (name: string) => commit((values) =>
     values.connections.includes(name) ? values : { ...values, connections: [...values.connections, name] });
   const changeOpen = useCallback((update: (project: Project) => Project) => commit((values) => ({
@@ -171,8 +175,10 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
         onAddConnection={addConnection}
         onRemove={() => {
           setMissing(null);
-          commit((values) => ({ ...values, projects: values.projects.filter((p) => p.root !== current.root) }));
-          setRemoved(current);
+          commit((values) => {
+            setRemoved(values.projects.find((p) => p.root === current.root) ?? null);
+            return { ...values, projects: values.projects.filter((p) => p.root !== current.root) };
+          });
           setOpenRoot(null);
         }}
         onBack={() => setOpenRoot(null)}
@@ -188,7 +194,7 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
             <View style={{ flexDirection: "row", alignItems: "center", gap: 12, padding: 16 }}>
               <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
                 <Text style={{ color: theme.colors.foreground, fontSize: 14 }}>{`${basename(missing)} is not set up`}</Text>
-                <Note theme={theme}>{missing}</Note>
+                <Note theme={theme}>{shortPath(missing)}</Note>
               </View>
               <Button theme={theme} primary label="Set up" accessibilityLabel={`Set up ${basename(missing)}`} onPress={() => addProject(missing)} />
             </View>
@@ -197,7 +203,7 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
       ) : null}
       <SettingsSection
         title="Projects"
-        trailing={<View style={{ paddingBottom: 6 }}><Button theme={theme} label="Add project" onPress={() => setDialog({ kind: "project" })} /></View>}
+        trailing={<View style={{ paddingBottom: 6 }}><Button theme={theme} primary={!projects.length} label="Add project" onPress={() => setDialog({ kind: "project" })} /></View>}
       >
         <SettingsCard>
           {projects.map((project, index) => (
@@ -209,7 +215,7 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
               onPress={() => { setRemoved(null); setOpenRoot(project.root); }}
             />
           ))}
-          {projects.length ? null : <View style={{ padding: 16 }}><Note theme={theme}>Add a project to choose its variables.</Note></View>}
+          {projects.length ? null : <View style={{ padding: 16 }}><Note theme={theme}>Add a project, connect its 1Password vault, then choose the variables its conversations can load.</Note></View>}
         </SettingsCard>
         {removed ? (
           <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
@@ -227,17 +233,16 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
         ) : null}
       </SettingsSection>
 
-      <SettingsSection
+      {connections.length || forgotten ? <SettingsSection
         title="1Password connections"
         trailing={<View style={{ paddingBottom: 6 }}><Button theme={theme} label="Add connection" onPress={() => setDialog({ kind: "token" })} /></View>}
       >
         <SettingsCard>
-          {connections.map((name, index) => (
+          {connections.map((name) => (
             <ConnectionRow
               {...surface}
               key={name}
               name={name}
-              first={index === 0}
               uses={projects.filter((p) => p.serviceAccount === name).length}
               onReplace={() => setDialog({ kind: "token", connection: name })}
               onRemove={() => {
@@ -253,7 +258,7 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
             {`Removed ${forgotten} from this list. Its token is still in the macOS Keychain. Delete it there, or revoke it in 1Password, to end access.`}
           </Note>
         ) : null}
-      </SettingsSection>
+      </SettingsSection> : null}
 
       {dialog?.kind === "project" ? (
         <AddProject
@@ -267,6 +272,7 @@ function Home({ settings, ...surface }: Surface & { settings: Ready }) {
         <TokenDialog
           {...surface}
           connection={dialog.connection}
+          connections={connections}
           onSaved={(name) => { addConnection(name); setDialog(null); }}
           onClose={() => setDialog(null)}
         />

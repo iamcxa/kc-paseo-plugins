@@ -1,7 +1,7 @@
 import { execCommand } from "@getpaseo/plugin/server";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
-import type { Project, TokenStatus } from "../shared/config";
+import type { TokenStatus, Variable } from "../shared/config";
 
 const KEYCHAIN = "/usr/bin/security";
 const ACCOUNT = "op-service-account-token";
@@ -36,6 +36,10 @@ export async function tokenStatus(account: string): Promise<TokenStatus> {
   const token = await readToken(account);
   if (!token) return { state: "missing", vaults: [] };
   if (token.length === 128) return { state: "truncated", vaults: [] };
+  return checkToken(token);
+}
+
+async function checkToken(token: string): Promise<TokenStatus> {
   try {
     const vaults: { name: string }[] = JSON.parse(await op(token, ["vault", "list", "--format", "json"]));
     return { state: "ok", vaults: vaults.map(({ name }) => name) };
@@ -57,6 +61,9 @@ export async function storeToken(account: string, raw: string) {
   const quote = (value: string) => `"${value.replace(/["\\]/g, "\\$&")}"`;
   const command = `add-generic-password -U -a ${ACCOUNT} -s ${quote(account)} -w ${quote(token)}\n`;
   if (Buffer.byteLength(command) >= 4096) throw new Error("The account name and token are too long to save.");
+  // A token that does not work must not replace one that does.
+  const status = await checkToken(token);
+  if (status.state !== "ok") return status;
   try {
     await new Promise<void>((resolve, reject) => {
       const child = execFile(KEYCHAIN, ["-i"], limits, (error) => error ? reject(error) : resolve());
@@ -65,7 +72,7 @@ export async function storeToken(account: string, raw: string) {
   } catch {
     throw new Error("Could not save the token to the macOS Keychain.");
   }
-  return tokenStatus(account);
+  return status;
 }
 
 type ItemField = {
@@ -107,20 +114,18 @@ export async function listFields(account: string, vault: string, item: { id: str
   });
 }
 
-export async function resolveProject(project: Project, signal?: AbortSignal) {
+export async function readFields(account: string, variables: Variable[], signal?: AbortSignal) {
   const env: Record<string, string> = Object.create(null);
-  if (project.variables.length === 0) return { env, results: [] };
-  const token = await readToken(project.serviceAccount, signal);
-  const results = await Promise.all(project.variables.map(async ({ name, ref }) => {
-    if (!token) return { name, ok: false, error: "No service account token." };
+  const token = variables.length ? await readToken(account, signal) : null;
+  if (!token) return env;
+  await Promise.all(variables.map(async ({ name, ref }) => {
     try {
       env[name] = await op(token, ["read", "--no-newline", ref], signal);
-      return { name, ok: true };
     } catch {
-      return { name, ok: false, error: "Check the field reference and vault access." };
+      // The caller reports the names that are missing.
     }
   }));
-  return { env, results };
+  return env;
 }
 
 /** Runs op as the signed-in person. 1Password asks them to approve on this Mac. */
@@ -146,10 +151,12 @@ export async function listAccounts() {
 
 /** Creates one item. The values go through stdin, so they never appear in the process list. */
 export async function createItem(accountId: string, vault: { id: string; name: string }, title: string, entries: { name: string; value: string }[]) {
-  await personalOp(["item", "create", "--account", accountId, "--vault", vault.id, "--format", "json", "-"], JSON.stringify({
+  const saved = await personalOp(["item", "create", "--account", accountId, "--vault", vault.id, "--format", "json", "-"], JSON.stringify({
     title,
     category: "SECURE_NOTE",
     fields: entries.map(({ name, value }) => ({ id: name, label: name, type: "CONCEALED", value })),
   }));
-  return entries.map(({ name }) => ({ name, ref: `op://${vault.name}/${title}/${name}` }));
+  // 1Password's own references also work for vault names that a reference cannot contain.
+  const references = new Map((JSON.parse(saved).fields as ItemField[] | undefined)?.map(({ label, reference }) => [label, reference]));
+  return entries.map(({ name }) => ({ name, ref: references.get(name) ?? `op://${vault.name}/${title}/${name}` }));
 }

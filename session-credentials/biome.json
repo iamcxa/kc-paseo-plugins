@@ -20,9 +20,7 @@
         "noReactNativeRawText": {
           "level": "error",
           "options": {
-            "skip": [
-              "Note"
-            ]
+            "skip": ["ExternalLink", "Note"]
           }
         }
       },

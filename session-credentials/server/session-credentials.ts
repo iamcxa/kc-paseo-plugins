@@ -1,11 +1,16 @@
 import { createHash } from "node:crypto";
-import { basename } from "node:path";
+import type { z } from "zod";
 import type { PluginHandlerContext, PluginServerContext } from "@getpaseo/plugin/server";
-import { applySessionEnv, sessionEnv, type Project, type SessionScope, type Variable } from "../shared/config";
+import { applySessionEnv, applyStatus, sessionEnv, type ApplyResult, type Project, type SessionScope, type Variable } from "../shared/config";
+import { createJobs } from "./jobs";
 import { confirmLocalApproval } from "./local-approval";
-import { resolveProject } from "./onepassword";
+import { readFields } from "./onepassword";
 import { mainCheckout } from "./project-root";
 
+// Paseo fails the whole open after 30 seconds. Past this budget the agent opens without the missing values.
+const READ_BUDGET_MS = 15_000;
+
+type Opened = { names: string[]; failed: string[] };
 type Grant = { workspaceId: string; root: string; serviceAccount: string; variables: Variable[] };
 
 function selectable(project: Project | null): Variable[] {
@@ -26,10 +31,13 @@ function approvedVariables(
   return available.filter((v) => grant.variables.some((g) => g.name === v.name && g.ref === v.ref));
 }
 
-/** The environment is invisible to a model until it runs a command, so it is told the names. */
-function loadedNote(names: string[]) {
-  return `The user loaded these credentials from 1Password into this session's environment variables: ${names.join(", ")}. ` +
-    "Commands you run can use them by name. Never print their values.";
+/** A model cannot see its environment, and guesses a variable name when it needs a missing token. */
+function credentialsNote(loaded: string[], failed: string[], other: string[]) {
+  return [
+    loaded.length && `The user loaded these credentials from 1Password into this session's environment variables: ${loaded.join(", ")}. Commands you run can use them by name. Never print their values.`,
+    failed.length && `These approved credentials could not be read from 1Password and are not set: ${failed.join(", ")}.`,
+    other.length && `This project also has credentials that are not loaded in this session: ${other.join(", ")}. If a task needs one, ask the user to select Credentials above the message box, check it, and choose Apply and reload.`,
+  ].filter(Boolean).join("\n");
 }
 
 export function registerSessionCredentials(
@@ -37,9 +45,9 @@ export function registerSessionCredentials(
   projectFor: (cwd: string) => Promise<Project | null>,
 ) {
   const grants = new Map<string, Grant>();
-  const loaded = new Map<string, string[]>();
+  const loaded = new Map<string, Opened>();
   const applying = new Set<string>();
-  const reopens = new Map<string, { names?: string[] }>();
+  const reopens = new Map<string, { opened?: Opened }>();
   let confirming = false;
 
   async function session(scope: SessionScope, paseo: PluginHandlerContext["paseo"]) {
@@ -61,20 +69,30 @@ export function registerSessionCredentials(
     if (request.purpose !== "interactive") return;
 
     const grant = grants.get(request.agentId);
-    const project = grant ? await projectFor(request.cwd) : null;
-    const variables = approvedVariables(grant, request.workspaceId ?? "", project, selectable(project));
-    const resolved = project && variables.length ? await resolveProject({ ...project, variables }, signal) : null;
+    const project = await projectFor(request.cwd);
+    const available = selectable(project);
+    const variables = approvedVariables(grant, request.workspaceId ?? "", project, available);
+    const budget = new AbortController();
+    const stop = () => budget.abort();
+    signal.addEventListener("abort", stop);
+    const timer = setTimeout(stop, READ_BUDGET_MS);
+    const values = await readFields(project?.serviceAccount ?? "", variables, budget.signal);
+    clearTimeout(timer);
+    signal.removeEventListener("abort", stop);
     if (signal.aborted || grants.get(request.agentId) !== grant) return;
 
-    const names = Object.keys(resolved?.env ?? {}).sort();
+    const names = Object.keys(values).sort();
+    const failed = variables.map(({ name }) => name).filter((name) => !names.includes(name)).sort();
     const reopen = reopens.get(request.agentId);
-    if (reopen) reopen.names = names;
+    if (reopen) reopen.opened = { names, failed };
     // A refresh may only prepare changes for a future reopen. The explicit reload acknowledges it below.
-    if (request.reason !== "refresh") loaded.set(request.agentId, names);
-    if (!resolved) return;
-    const env = { ...request.env, ...resolved.env };
-    if (!names.length || !request.capabilities.appendSystemPrompt) return { ...request, env };
-    return { ...request, env, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), loadedNote(names)] };
+    if (request.reason === "refresh") loaded.delete(request.agentId);
+    else loaded.set(request.agentId, { names, failed });
+    if (!available.length) return;
+    const env = { ...request.env, ...values };
+    if (!request.capabilities.appendSystemPrompt) return { ...request, env };
+    const other = available.map(({ name }) => name).filter((name) => !names.includes(name) && !failed.includes(name)).sort();
+    return { ...request, env, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), credentialsNote(names, failed, other)] };
   });
 
   const stopClose = server.addHook("agent.close.after", async ({ agent }) => {
@@ -91,7 +109,8 @@ export function registerSessionCredentials(
     const current = await session(scope, paseo);
     return {
       root: current ? current.project?.root ?? await mainCheckout(current.agent.cwd) : null,
-      names: current ? loaded.get(scope.agentId) ?? null : null,
+      names: current ? loaded.get(scope.agentId)?.names ?? null : null,
+      failed: current ? loaded.get(scope.agentId)?.failed ?? [] : [],
       available: current?.available.map(({ name }) => name).sort() ?? [],
       approved: current?.approved.map(({ name }) => name).sort() ?? [],
       revision: current?.revision ?? null,
@@ -99,7 +118,7 @@ export function registerSessionCredentials(
     };
   });
 
-  server.handle(applySessionEnv, async (input, { paseo }) => {
+  async function apply(input: z.output<typeof applySessionEnv.input>, paseo: PluginHandlerContext["paseo"]): Promise<ApplyResult> {
     const { agentId, workspaceId } = input;
     if (applying.has(agentId)) return "busy";
     applying.add(agentId);
@@ -115,13 +134,12 @@ export function registerSessionCredentials(
 
       const additions = selected.filter(({ name }) => !current.approved.some((v) => v.name === name));
       if (additions.length && current.project) {
-        if (confirming) return "busy";
+        if (confirming) return "confirming";
         if (process.platform !== "darwin") return "unavailable";
         confirming = true;
         try {
-          const title = (current.agent.title || agentId).replace(/\s+/g, " ").slice(0, 120);
-          const label = `${title} · ${basename(current.project.root)}`;
-          if (!await confirmLocalApproval(label, current.project.serviceAccount, additions)) return "cancelled";
+          const title = (current.agent.title || "Untitled").replace(/\s+/g, " ").slice(0, 120);
+          if (!await confirmLocalApproval({ title, agentId, root: current.project.root }, current.project.serviceAccount, additions)) return "cancelled";
         } finally {
           confirming = false;
         }
@@ -142,12 +160,12 @@ export function registerSessionCredentials(
         grants.delete(agentId);
       }
 
-      const reopen: { names?: string[] } = {};
+      const reopen: { opened?: Opened } = {};
       reopens.set(agentId, reopen);
       try {
         const result = await ready.handle.reload();
-        if (!result || reopens.get(agentId) !== reopen || !reopen.names) return "pending";
-        loaded.set(agentId, reopen.names);
+        if (!result || reopens.get(agentId) !== reopen || !reopen.opened) return "pending";
+        loaded.set(agentId, reopen.opened);
         return "applied";
       } catch {
         // Keep the approved selection for the next real open.
@@ -158,6 +176,15 @@ export function registerSessionCredentials(
     } finally {
       applying.delete(agentId);
     }
+  }
+
+  const applies = createJobs<ApplyResult>();
+  server.handle(applySessionEnv, async (input, { paseo }) => ({
+    id: applies.start(apply(input, paseo).catch(() => "unknown" as const)),
+  }));
+  server.handle(applyStatus, ({ id }) => {
+    const result = applies.read(id);
+    return { result: result === undefined ? "unknown" : result };
   });
 
   return () => {

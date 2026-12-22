@@ -13,10 +13,14 @@ function approvalText(value: string) {
     (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`);
 }
 
-export async function confirmLocalApproval(conversation: string, serviceAccount: string, additions: Variable[]) {
+export async function confirmLocalApproval(
+  { title, agentId, root }: { title: string; agentId: string; root: string },
+  serviceAccount: string,
+  additions: Variable[],
+) {
   const message = [
-    `Allow ${approvalText(conversation)} to use these credentials after reload?`,
-    `1Password service account ${approvalText(serviceAccount)}`,
+    "Allow this conversation to use these credentials after reload?",
+    `Conversation: ${approvalText(title)} (${agentId.slice(0, 8)})\nProject: ${approvalText(root)}\n1Password connection: ${approvalText(serviceAccount)}`,
     ...additions.map(({ name, ref }) => `${name}\n${approvalText(ref)}`),
   ].join("\n\n");
   try {

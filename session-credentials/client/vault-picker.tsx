@@ -10,11 +10,11 @@ import { Button, Dialog, inputStyle, Note, type Surface } from "./controls";
 type Item = { id: string; title: string };
 
 /** Adds the checked fields, or picks one field when `replacing` names a variable. */
-export function VaultPicker({ host, theme, serviceAccount, vault, replacing, taken, onAdd, onReplace, onClose }: Surface & {
+export function VaultPicker({ host, theme, layout, serviceAccount, vault, replacing, existing, onAdd, onReplace, onClose }: Surface & {
   serviceAccount: string;
   vault: string;
   replacing: string | null;
-  taken: string[];
+  existing: Variable[];
   onAdd(variables: Variable[]): void;
   onReplace(ref: string): void;
   onClose(): void;
@@ -41,7 +41,7 @@ export function VaultPicker({ host, theme, serviceAccount, vault, replacing, tak
   const active = item ? fields : items;
   const matches = (text: string) => text.toLowerCase().includes(query.trim().toLowerCase());
   const errorFor = ({ name, ref }: Variable) =>
-    nameError(name, [...taken, ...picked.filter((other) => other.ref !== ref).map((other) => other.name)]);
+    nameError(name, [...existing.map((v) => v.name), ...picked.filter((other) => other.ref !== ref).map((other) => other.name)]);
   const press = (title: string, label: string, ref: string) => {
     if (replacing) onReplace(ref);
     else setPicked((before) => before.some((v) => v.ref === ref)
@@ -58,7 +58,7 @@ export function VaultPicker({ host, theme, serviceAccount, vault, replacing, tak
   const empty = active.isPending ? `Loading ${item ? "fields" : "items"} from 1Password…`
     : active.isError ? null
     : query.trim() ? "No matches" : `No ${item ? "fields" : "items"} to show`;
-  const invalid = picked.find((variable) => errorFor(variable));
+  const invalid = picked.some((variable) => errorFor(variable));
 
   return (
     <Dialog
@@ -66,14 +66,13 @@ export function VaultPicker({ host, theme, serviceAccount, vault, replacing, tak
       title={replacing ? `Choose a field for ${replacing}` : "Add from 1Password"}
       onClose={onClose}
       footer={<>
-        {invalid ? <View style={{ flex: 1 }}><Note theme={theme} danger>{errorFor(invalid)}</Note></View> : null}
         <Button theme={theme} label="Cancel" onPress={onClose} />
         {replacing ? null : (
           <Button
             theme={theme}
             primary
             label={picked.length ? `Add ${picked.length}` : "Add"}
-            disabled={!picked.length || Boolean(invalid)}
+            disabled={!picked.length || invalid}
             onPress={() => onAdd(picked)}
           />
         )}
@@ -91,6 +90,7 @@ export function VaultPicker({ host, theme, serviceAccount, vault, replacing, tak
         </Pressable>
       ) : <Note theme={theme}>{vault}</Note>}
       <TextInput
+        autoFocus={!layout.compact}
         value={query}
         onChangeText={setQuery}
         placeholder={item ? "Search fields" : "Search items"}
@@ -114,6 +114,8 @@ export function VaultPicker({ host, theme, serviceAccount, vault, replacing, tak
         ListEmptyComponent={empty ? <Note theme={theme}>{empty}</Note> : null}
         renderItem={({ item: row }) => {
           const choice = item ? picked.find((v) => v.ref === row.key) : undefined;
+          const problem = choice ? errorFor(choice) : null;
+          const added = item && !replacing ? existing.filter((v) => v.ref === row.key).map((v) => v.name).join(", ") : "";
           const inside = item ? 0 : picked.filter((v) => v.ref.startsWith(`op://${vault}/${row.label}/`)).length;
           return (
             <View style={{ borderBottomWidth: 1, borderBottomColor: colors.border, paddingVertical: 6, gap: 6 }}>
@@ -128,6 +130,7 @@ export function VaultPicker({ host, theme, serviceAccount, vault, replacing, tak
                   <Icon name={choice ? "SquareCheck" : "Square"} size={18} color={choice ? colors.accent : colors.foregroundMuted} />
                 ) : null}
                 <Text style={{ flex: 1, color: colors.foreground, fontSize: 14 }}>{row.label}</Text>
+                {added ? <Note theme={theme}>{`Added as ${added}`}</Note> : null}
                 {inside ? <Note theme={theme}>{`${inside} selected`}</Note> : null}
                 {item ? null : <Icon name="ChevronRight" size={16} color={colors.foregroundMuted} />}
               </Pressable>
@@ -142,6 +145,7 @@ export function VaultPicker({ host, theme, serviceAccount, vault, replacing, tak
                     autoCorrect={false}
                     style={inputStyle(theme)}
                   />
+                  {problem ? <Note theme={theme} danger>{problem}</Note> : null}
                 </View>
               ) : null}
             </View>

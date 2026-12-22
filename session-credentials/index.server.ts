@@ -1,6 +1,6 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
 import { importStatus, startImport } from "./server/env-import";
-import { listAccounts, listFields, listItems, resolveProject, storeToken, tokenStatus } from "./server/onepassword";
+import { listAccounts, listFields, listItems, readFields, storeToken, tokenStatus } from "./server/onepassword";
 import { mainCheckout, projectRoots } from "./server/project-root";
 import { registerSessionCredentials } from "./server/session-credentials";
 import * as rpc from "./shared/config";
@@ -33,8 +33,8 @@ export default function contribute(server: PluginServerContext) {
   server.handle(rpc.listFields, async ({ serviceAccount, vault, item }) => ({
     fields: await listFields(serviceAccount, vault, item),
   }));
-  server.handle(rpc.testProject, async ({ project }) => ({
-    results: (await resolveProject(project)).results,
+  server.handle(rpc.checkField, async ({ serviceAccount, ref }) => ({
+    ok: "FIELD" in await readFields(serviceAccount, [{ name: "FIELD", ref }]),
   }));
 
   server.handle(rpc.projectRoots, async ({ paths }) => ({ roots: await projectRoots(paths) }));

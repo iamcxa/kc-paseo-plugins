@@ -8,7 +8,7 @@ import { type EnvEntry, parseEnv } from "../shared/env";
 import { nameError } from "../shared/names";
 import { Button, Choice, Dialog, inputStyle, Note, type Surface } from "./controls";
 
-export function EnvImport({ host, theme, projectName, serviceAccount, vault, taken, onImported, onClose }: Surface & {
+export function EnvImport({ host, theme, layout, projectName, serviceAccount, vault, taken, onImported, onClose }: Surface & {
   projectName: string;
   serviceAccount: string;
   vault: string;
@@ -34,7 +34,7 @@ export function EnvImport({ host, theme, projectName, serviceAccount, vault, tak
     retry: false,
   });
   const account = accountId || (accountList.data?.accounts.length === 1 ? accountList.data.accounts[0].id : "");
-  const reasonFor = ({ name, value }: EnvEntry) => value ? nameError(name, taken) : "No value";
+  const reasonFor = ({ name, value }: EnvEntry) => value ? nameError(name, taken) : "no value";
   const chosen = (entries ?? []).filter((entry) => !reasonFor(entry) && !skipped.includes(entry.name));
 
   const start = useMutation({
@@ -57,9 +57,9 @@ export function EnvImport({ host, theme, projectName, serviceAccount, vault, tak
 
   if (waiting) {
     return (
-      <Dialog title="Approve in 1Password" onClose={() => {}}>
+      <Dialog title="Approve in 1Password" onClose={onClose}>
         <Text style={{ color: colors.foreground, fontSize: 14 }}>1Password is asking you to approve on the Mac that runs Paseo.</Text>
-        <Note theme={theme}>To stop, cancel the request in 1Password.</Note>
+        <Note theme={theme}>To stop, cancel the request in 1Password. If you close this and then approve, use Add from 1Password to add the variables.</Note>
       </Dialog>
     );
   }
@@ -77,6 +77,7 @@ export function EnvImport({ host, theme, projectName, serviceAccount, vault, tak
       >
         <TextInput
           multiline
+          autoFocus={!layout.compact}
           value={text}
           onChangeText={setText}
           placeholder={"API_KEY=value\nDATABASE_URL=value"}
@@ -87,7 +88,7 @@ export function EnvImport({ host, theme, projectName, serviceAccount, vault, tak
           spellCheck={false}
           style={[inputStyle(theme), { minHeight: 160, textAlignVertical: "top" }]}
         />
-        <Note theme={theme}>Paste the contents of your .env file. Values are hidden in the next step.</Note>
+        <Note theme={theme}>{`Next, choose which values to save as one new item in ${vault}.`}</Note>
         {text.trim() && !parsed.length ? <Note theme={theme} danger>No variables found.</Note> : null}
       </Dialog>
     );
@@ -127,12 +128,12 @@ export function EnvImport({ host, theme, projectName, serviceAccount, vault, tak
             >
               <Icon name={checked ? "SquareCheck" : "Square"} size={18} color={checked ? colors.accent : colors.foregroundMuted} />
               <Text style={{ flex: 1, color: colors.foreground, fontSize: 14 }}>{entry.name}</Text>
-              <Note theme={theme}>{reason ? `Skipped: ${reason}` : "••••••••"}</Note>
+              <Note theme={theme}>{reason ? `Skipped: ${reason.replace(`${entry.name} is `, "")}` : "••••••••"}</Note>
             </Pressable>
           );
         })}
       </View>
-      <Note theme={theme}>Save as</Note>
+      <Note theme={theme}>Choose your 1Password account</Note>
       {accountList.data?.accounts.map(({ id, label }) => (
         <Choice key={id} theme={theme} label={label} selected={id === account} onPress={() => setAccountId(id)} />
       ))}
