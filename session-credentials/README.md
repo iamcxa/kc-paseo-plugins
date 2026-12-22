@@ -13,15 +13,27 @@ Open **Settings → Plugins → Session Credentials** to set up a project. Use *
 Run these commands on the Mac hosting your Paseo daemon. You'll need Paseo 0.21.1 or later, Git and the [1Password CLI](https://developer.1password.com/docs/cli/get-started/). In Paseo, enable plugins for that host under **Settings → Plugins**. Plugins run with the daemon user's permissions.
 
 ```sh
-paseo plugin install git:iamcxa/kc-paseo-plugins:session-credentials --ref preview/session-credentials --id session-credentials-preview
-paseo plugin ls session-credentials-preview
+paseo plugin install git:iamcxa/kc-paseo-plugins:session-credentials --ref preview/session-credentials
+paseo plugin ls session-credentials
 ```
 
 You can also paste this prompt into an agent on the same Paseo host:
 
-> On my macOS Paseo host, check that Paseo is 0.21.1 or later and that Git and `op` are available. Install the Session Credentials preview with `paseo plugin install git:iamcxa/kc-paseo-plugins:session-credentials --ref preview/session-credentials --id session-credentials-preview`. Ask me before enabling plugins if the host switch is off. Run `paseo plugin ls session-credentials-preview` and confirm that it says `running`. Point me to **Settings → Plugins → Session Credentials** so I can enter my 1Password service account token and add mappings myself.
+> On my macOS Paseo host, check that Paseo is 0.21.1 or later and that Git and `op` are available. Install the Session Credentials preview with `paseo plugin install git:iamcxa/kc-paseo-plugins:session-credentials --ref preview/session-credentials`. Ask me before enabling plugins if the host switch is off. Run `paseo plugin ls session-credentials` and confirm that it says `running`. Point me to **Settings → Plugins → Session Credentials** so I can enter my 1Password service account token and add mappings myself.
 
-The preview ID gives Session Credentials its own Paseo settings. Test with a Git project where Project environment has no mappings so you can see exactly which credentials this preview loads.
+## Move from Project environment
+
+Session Credentials has its own plugin ID, so mappings saved under `paseo-project-env` do not carry over by themselves. To copy them, run this before you install Session Credentials. It skips variables with no 1Password field and stops if Session Credentials already has settings.
+
+```sh
+cd ~/.paseo/plugin-settings &&
+mkdir session-credentials &&
+jq '.values.projects[].variables |= map(select(.ref != ""))' paseo-project-env/projects.json > session-credentials/projects.json &&
+chmod 600 session-credentials/projects.json &&
+paseo plugin disable paseo-project-env
+```
+
+Your 1Password token stays in the macOS Keychain and keeps working. Keep the old plugin disabled: it loads every mapped variable into each new agent. Conversations need their credentials selected and approved again.
 
 ## Develop locally
 
@@ -33,4 +45,4 @@ paseo plugin install "$PWD"
 
 Run `npm run lint` for the fast Biome checks. `npm run check` also type-checks the plugin and verifies the packaged entries and listing images.
 
-For an existing directory installation, use `paseo plugin reload paseo-project-env`.
+For an existing directory installation, use `paseo plugin reload session-credentials`.
