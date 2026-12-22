@@ -1,5 +1,5 @@
 import type { PluginServerContext } from "@getpaseo/plugin/server";
-import { importStatus, startImport } from "./server/env-import";
+import { importEnv, imports } from "./server/env-import";
 import { listAccounts, listFields, listItems, readFields, storeToken, tokenStatus } from "./server/onepassword";
 import { mainCheckout, projectRoots } from "./server/project-root";
 import { registerSessionCredentials } from "./server/session-credentials";
@@ -39,8 +39,10 @@ export default function contribute(server: PluginServerContext) {
 
   server.handle(rpc.projectRoots, async ({ paths }) => ({ roots: await projectRoots(paths) }));
   server.handle(rpc.listAccounts, async () => ({ accounts: await listAccounts() }));
-  server.handle(rpc.startImport, async (input) => ({ id: startImport(input) }));
-  server.handle(rpc.importStatus, ({ id }) => importStatus(id));
+  server.handle(rpc.startImport, (input) => imports.start(importEnv(input)));
+  server.handle(rpc.importStatus, imports.read);
 
-  return registerSessionCredentials(server, projectFor);
+  registerSessionCredentials(server, projectFor);
+  // Paseo removes the registrations when the plugin stops.
+  return () => {};
 }

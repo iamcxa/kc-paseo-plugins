@@ -1,41 +1,37 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { Icon, SettingsAction, SettingsCard, SettingsSection, TextInput } from "@getpaseo/plugin/client/ui";
+import { Icon, SettingsAction, SettingsCard, SettingsSection } from "@getpaseo/plugin/client/ui";
 import type { Project, Variable } from "../shared/config";
-import { nameError, sourceOf } from "../shared/names";
-import { Button, Dialog, IconButton, inputStyle, Note, type Surface } from "./controls";
+import { basename, nameError, shortPath, sourceOf } from "../shared/names";
+import { BackLink, Button, Dialog, Field, Note, UndoBar, useSurface } from "./controls";
 import { ConnectionPicker, TokenDialog } from "./connection-dialogs";
 import { EnvImport } from "./env-import";
-import { checkKey, tokenLabel, useFieldCheck, useToken } from "./queries";
+import { checkKey, tokenError, useFieldCheck, useToken } from "./queries";
 import { VaultPicker } from "./vault-picker";
 
-export const shortPath = (path: string) => path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
 /** Identifies a row by its field, so a rename keeps the row and pending actions still find it. */
 const keyOf = (list: Variable[], index: number) =>
   `${list.slice(0, index).filter((v) => v.ref === list[index].ref).length} ${list[index].ref}`;
 const indexOf = (list: Variable[], key: string) => list.findIndex((_, index) => keyOf(list, index) === key);
-export const basename = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 
 type Open = { kind: "connection"; account?: string } | { kind: "token" | "vault" | "env" | "prompt" } | { kind: "replace"; key: string; name: string };
 
-function VariableRow({ variable, serviceAccount, taken, first, onRename, onReplace, onRemove, ...surface }: Surface & {
+function VariableRow({ project, variable, first, onRename, onReplace, onRemove }: {
+  project: Project;
   variable: Variable;
-  serviceAccount: string;
-  taken: string[];
   first: boolean;
   onRename(name: string): void;
   onReplace(): void;
   onRemove(): void;
 }) {
-  const { host, theme, layout } = surface;
+  const { layout, theme: { colors } } = useSurface();
   const [name, setName] = useState(variable.name);
   useEffect(() => setName(variable.name), [variable.name]);
   const [more, setMore] = useState(false);
-  const check = useFieldCheck(host.id, serviceAccount, variable.ref);
-  const { colors } = theme;
+  const check = useFieldCheck(project.serviceAccount, variable.ref);
   const { item, field } = sourceOf(variable.ref);
-  const error = name === variable.name ? null : nameError(name, taken);
+  const error = name === variable.name ? null : nameError(name, project.variables.map((v) => v.name).filter((other) => other !== variable.name));
   const commit = () => { if (name !== variable.name && !error) onRename(name); };
   const failed = check.data === false || check.isError;
   const status = check.isFetching ? { icon: "LoaderCircle", color: colors.foregroundMuted, text: "Checking" }
@@ -52,35 +48,35 @@ function VariableRow({ variable, serviceAccount, taken, first, onRename, onRepla
         <View style={{ flex: 1, minWidth: 0, flexDirection: layout.compact ? "column" : "row", alignItems: layout.compact ? "stretch" : "center", gap: 8 }}>
           <View style={{ flex: layout.compact ? undefined : 1, minWidth: 0 }}>
             <Text style={{ color: colors.foreground, fontSize: 14 }}>{field}</Text>
-            <Note theme={theme}>{item}</Note>
+            <Note>{item}</Note>
           </View>
-          <TextInput
+          <Field
+            label={`Name in agent for ${item} ${field}`}
             value={name}
             onChangeText={(value) => setName(value.trim())}
             onBlur={commit}
             onSubmitEditing={commit}
-            accessibilityLabel={`Name in agent for ${item} ${field}`}
-            autoCapitalize="none"
-            autoCorrect={false}
-            style={[inputStyle(theme), layout.compact ? null : { flex: 1, minWidth: 0 }]}
+            style={layout.compact ? null : { flex: 1, minWidth: 0 }}
           />
         </View>
-        <IconButton theme={theme} name="Ellipsis" label={`Actions for ${variable.name}`} onPress={() => setMore((open) => !open)} />
+        <Pressable accessibilityRole="button" accessibilityLabel={`Actions for ${variable.name}`} hitSlop={8} onPress={() => setMore((open) => !open)} style={{ padding: 6 }}>
+          <Icon name="Ellipsis" size={18} color={colors.foregroundMuted} />
+        </Pressable>
       </View>
-      {error ? <Note theme={theme} danger>{error}</Note> : null}
-      {failed && !check.isFetching ? <Note theme={theme} danger>Cannot be read. Choose another field or check vault access.</Note> : null}
+      {error ? <Note danger>{error}</Note> : null}
+      {failed && !check.isFetching ? <Note danger>Cannot be read. Choose another field or check vault access.</Note> : null}
       {more ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-          <Button theme={theme} label="Choose another field" onPress={onReplace} />
-          <Button theme={theme} label="Check again" disabled={check.isFetching} onPress={() => void check.refetch()} />
-          <Button theme={theme} label="Remove" accessibilityLabel={`Remove ${variable.name}`} onPress={onRemove} />
+          <Button label="Choose another field" onPress={onReplace} />
+          <Button label="Check again" disabled={check.isFetching} onPress={() => void check.refetch()} />
+          <Button label="Remove" accessibilityLabel={`Remove ${variable.name}`} onPress={onRemove} />
         </View>
       ) : null}
     </View>
   );
 }
 
-export function ProjectPage({ project, connections, onChange, onAddConnection, onRemove, onBack, ...surface }: Surface & {
+export function ProjectPage({ project, connections, onChange, onAddConnection, onRemove, onBack }: {
   project: Project;
   connections: string[];
   onChange(update: (project: Project) => Project): void;
@@ -88,19 +84,17 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
   onRemove(): void;
   onBack(): void;
 }) {
-  const { host, theme } = surface;
+  const { host, layout, theme: { colors } } = useSurface();
   const connect: Open = { kind: connections.length ? "connection" : "token" };
   const [open, setOpen] = useState<Open | null>(project.serviceAccount && project.vault ? null : connect);
   const [undo, setUndo] = useState<{ text: string; revert(variables: Variable[]): Variable[] } | null>(null);
   const [prompt, setPrompt] = useState(project.prompt);
   const cache = useQueryClient();
-  const token = useToken(host.id, project.serviceAccount);
-  const { colors } = theme;
-  const names = project.variables.map(({ name }) => name);
+  const token = useToken(project.serviceAccount);
   const ready = token.data?.state === "ok" && Boolean(project.vault);
   const close = () => setOpen(null);
-  const setVariables = useCallback((update: (variables: Variable[]) => Variable[]) =>
-    onChange((current) => ({ ...current, variables: update(current.variables) })), [onChange]);
+  const setVariables = (update: (variables: Variable[]) => Variable[]) =>
+    onChange((current) => ({ ...current, variables: update(current.variables) }));
   const add = (added: Variable[]) => {
     setVariables((before) => [...before, ...added.filter(({ name }) => !before.some((v) => v.name === name))]);
     setUndo(null);
@@ -127,22 +121,13 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
     });
     return list.toSpliced(index, 1);
   });
-  const picking = open?.kind === "vault" || open?.kind === "replace";
 
   return (
     <>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Back to projects"
-        onPress={onBack}
-        style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingVertical: 4, paddingLeft: 4 }}
-      >
-        <Icon name="ChevronLeft" size={16} color={colors.foregroundMuted} />
-        <Text style={{ color: colors.foregroundMuted, fontSize: 14 }}>Projects</Text>
-      </Pressable>
-      <View style={{ gap: 2, paddingBottom: 16, paddingLeft: 4 }}>
+      <BackLink label="Back to projects" to="Projects" onPress={onBack} />
+      <View style={{ gap: 2, paddingBottom: 16 }}>
         <Text accessibilityRole="header" style={{ color: colors.foreground, fontSize: 18, fontWeight: "600" }}>{basename(project.root)}</Text>
-        <Note theme={theme}>{shortPath(project.root)}</Note>
+        <Note>{shortPath(project.root)}</Note>
       </View>
 
       <SettingsSection title="1Password">
@@ -150,7 +135,7 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
           <SettingsAction
             label={project.serviceAccount || "Not connected"}
             hint={project.serviceAccount ? `Vault: ${project.vault || "not chosen"}` : "Choose the vault that holds this project's credentials."}
-            error={token.data && token.data.state !== "ok" ? tokenLabel[token.data.state] : null}
+            error={tokenError(token.data)}
             actionLabel={project.serviceAccount ? "Change" : "Connect"}
             onPress={() => setOpen(connect)}
           />
@@ -161,48 +146,40 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
         title="Variables"
         trailing={(
           <View style={{ flexDirection: "row", gap: 8, paddingBottom: 6 }}>
-            <Button theme={theme} label="Import .env" disabled={!ready} onPress={() => setOpen({ kind: "env" })} />
-            <Button theme={theme} primary label="Add from 1Password" disabled={!ready} onPress={() => setOpen({ kind: "vault" })} />
+            <Button label="Import .env" disabled={!ready} onPress={() => setOpen({ kind: "env" })} />
+            <Button primary label="Add from 1Password" disabled={!ready} onPress={() => setOpen({ kind: "vault" })} />
           </View>
         )}
       >
         <SettingsCard>
-          {project.variables.length && !surface.layout.compact ? (
+          {project.variables.length && !layout.compact ? (
             <View style={{ flexDirection: "row", gap: 8, paddingLeft: 42, paddingRight: 56, paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-              <View style={{ flex: 1 }}><Note theme={theme}>From 1Password</Note></View>
-              <View style={{ flex: 1 }}><Note theme={theme}>Name in agent</Note></View>
+              <View style={{ flex: 1 }}><Note>From 1Password</Note></View>
+              <View style={{ flex: 1 }}><Note>Name in agent</Note></View>
             </View>
           ) : null}
           {project.variables.map((variable, index) => (
             <VariableRow
-              {...surface}
               key={keyOf(project.variables, index)}
               first={index === 0}
               variable={variable}
-              serviceAccount={project.serviceAccount}
-              taken={names.filter((name) => name !== variable.name)}
+              project={project}
               onRename={(name) => rename(keyOf(project.variables, index), name)}
               onReplace={() => setOpen({ kind: "replace", key: keyOf(project.variables, index), name: variable.name })}
               onRemove={() => remove(keyOf(project.variables, index))}
             />
           ))}
           {project.variables.length ? null : (
-            <View style={{ padding: 16 }}><Note theme={theme}>{ready ? "No variables yet." : "Connect to 1Password to add variables."}</Note></View>
+            <View style={{ padding: 16 }}><Note>{ready ? "No variables yet." : "Connect to 1Password to add variables."}</Note></View>
           )}
         </SettingsCard>
-        {undo ? (
-          <View accessibilityLiveRegion="polite" style={{ flexDirection: "row", alignItems: "center", gap: 10 }}>
-            <Note theme={theme}>{undo.text}</Note>
-            <Button theme={theme} label="Undo" onPress={() => { setVariables(undo.revert); setUndo(null); }} />
-          </View>
-        ) : null}
+        {undo ? <UndoBar text={undo.text} onUndo={() => { setVariables(undo.revert); setUndo(null); }} /> : null}
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Note theme={theme}>Changes save automatically. Use Credentials in a conversation to choose what to load.</Note>
+            <Note>Changes save automatically. Use Credentials in a conversation to choose what to load.</Note>
           </View>
           {project.variables.length ? (
             <Button
-              theme={theme}
               label="Check again"
               accessibilityLabel="Check all fields again"
               onPress={() => void cache.invalidateQueries({ queryKey: checkKey(host.id, project.serviceAccount) })}
@@ -230,7 +207,6 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
 
       {open?.kind === "connection" ? (
         <ConnectionPicker
-          {...surface}
           connections={connections}
           serviceAccount={open.account ?? project.serviceAccount}
           vault={project.vault}
@@ -241,19 +217,15 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
       ) : null}
       {open?.kind === "token" ? (
         <TokenDialog
-          {...surface}
           connections={connections}
           onSaved={(name) => { onAddConnection(name); setOpen({ kind: "connection", account: name }); }}
           onClose={() => setOpen(connections.length ? connect : null)}
         />
       ) : null}
-      {picking ? (
+      {open?.kind === "vault" || open?.kind === "replace" ? (
         <VaultPicker
-          {...surface}
-          serviceAccount={project.serviceAccount}
-          vault={project.vault}
+          project={project}
           replacing={open.kind === "replace" ? open.name : null}
-          existing={project.variables}
           onAdd={add}
           onReplace={(ref) => {
             if (open.kind === "replace") setVariables((before) => before.map((v, index) => keyOf(before, index) === open.key ? { ...v, ref } : v));
@@ -265,11 +237,7 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
       ) : null}
       {open?.kind === "env" ? (
         <EnvImport
-          {...surface}
-          projectName={basename(project.root)}
-          serviceAccount={project.serviceAccount}
-          vault={project.vault}
-          taken={names}
+          project={project}
           onImported={(variables) => {
             void cache.invalidateQueries({ queryKey: ["project-env", "vault-items", host.id, project.serviceAccount] });
             add(variables);
@@ -281,18 +249,17 @@ export function ProjectPage({ project, connections, onChange, onAddConnection, o
         <Dialog
           title="Default prompt"
           onClose={close}
-          footer={<>
-            <Button theme={theme} label="Cancel" onPress={close} />
-            <Button theme={theme} primary label="Save" onPress={() => { onChange((current) => ({ ...current, prompt })); close(); }} />
-          </>}
+          action={{ label: "Save", onPress: () => { onChange((current) => ({ ...current, prompt })); close(); } }}
         >
-          <Note theme={theme}>Appended to the system prompt of new agents in this project.</Note>
-          <TextInput
+          <Note>Appended to the system prompt of new agents in this project.</Note>
+          <Field
+            label="Default prompt"
             multiline
             value={prompt}
             onChangeText={setPrompt}
-            accessibilityLabel="Default prompt"
-            style={[inputStyle(theme), { minHeight: 140, textAlignVertical: "top" }]}
+            autoCapitalize="sentences"
+            autoCorrect
+            style={{ minHeight: 140, textAlignVertical: "top" }}
           />
         </Dialog>
       ) : null}

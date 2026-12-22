@@ -1,4 +1,4 @@
-const SHAPE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+export const SHAPE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const UPPER = /^[A-Z_][A-Z0-9_]*$/;
 // 1Password gives these labels to its built-in fields, so they do not identify a secret.
 const BUILT_IN = new Set(["credential", "password", "username"]);
@@ -23,3 +23,6 @@ export function sourceOf(ref: string): { item: string; field: string } {
   const [, item = "", ...path] = ref.replace(/^op:\/\//, "").split("/");
   return { item, field: path.at(-1) ?? "" };
 }
+
+export const basename = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
+export const shortPath = (path: string) => path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");

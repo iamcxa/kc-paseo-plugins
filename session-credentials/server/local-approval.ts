@@ -20,8 +20,12 @@ const script = `function run([payload]) {
   const image = $.NSImage.alloc.initWithData($.NSData.alloc.initWithBase64EncodedStringOptions(icon, 0));
   if (!image.isNil()) alert.icon = image;
 
-  const runs = [];
-  const add = (value, size, weight, color) => runs.push({ value, size, weight, color });
+  let text = "";
+  const styles = [];
+  const add = (value, size, weight, color) => {
+    styles.push([$.NSMakeRange(text.length, value.length), $.NSFont.systemFontOfSizeWeight(size, weight), color]);
+    text += value;
+  };
   rows.forEach(({ label, lines }, index) => {
     add(\`\${index ? "\\n\\n" : ""}\${label}\`, 11, 0, $.NSColor.secondaryLabelColor);
     lines.forEach(({ value, detail }, line) => {
@@ -32,13 +36,10 @@ const script = `function run([payload]) {
   });
   const width = 300;
   const view = $.NSTextView.alloc.initWithFrame($.NSMakeRect(0, 0, width, 10));
-  view.string = runs.map(({ value }) => value).join("");
-  let start = 0;
-  for (const { value, size, weight, color } of runs) {
-    const range = $.NSMakeRange(start, value.length);
-    view.setFontRange($.NSFont.systemFontOfSizeWeight(size, weight), range);
+  view.string = text;
+  for (const [range, font, color] of styles) {
+    view.setFontRange(font, range);
     view.setTextColorRange(color, range);
-    start += value.length;
   }
   view.editable = false;
   view.selectable = false;
@@ -62,7 +63,7 @@ const script = `function run([payload]) {
   alert.window.initialFirstResponder = deny;
   app.activateIgnoringOtherApps(true);
   app.performSelectorWithObjectAfterDelayInModes("abortModal", null, seconds, $(["NSModalPanelRunLoopMode"]));
-  return alert.runModal === $.NSAlertFirstButtonReturn || false;
+  return alert.runModal === $.NSAlertFirstButtonReturn;
 }`;
 
 /** Shows control and bidirectional characters as codes, so a name cannot rearrange the window's text. */

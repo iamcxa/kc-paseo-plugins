@@ -1,30 +1,27 @@
 import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { View } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
-import { FlatList, Icon, TextInput } from "@getpaseo/plugin/client/ui";
-import { listFields, listItems, type Variable } from "../shared/config";
+import { FlatList } from "@getpaseo/plugin/client/ui";
+import { listFields, listItems, type Project, type Variable } from "../shared/config";
 import { defaultName, nameError } from "../shared/names";
-import { Button, Dialog, inputStyle, Note, type Surface } from "./controls";
-
-type Item = { id: string; title: string };
+import { BackLink, Button, Choice, Dialog, Field, Note, useSurface } from "./controls";
 
 /** Adds the checked fields, or picks one field when `replacing` names a variable. */
-export function VaultPicker({ host, theme, layout, serviceAccount, vault, replacing, existing, onAdd, onReplace, onClose }: Surface & {
-  serviceAccount: string;
-  vault: string;
+export function VaultPicker({ project, replacing, onAdd, onReplace, onClose }: {
+  project: Project;
   replacing: string | null;
-  existing: Variable[];
   onAdd(variables: Variable[]): void;
   onReplace(ref: string): void;
   onClose(): void;
 }) {
-  const [item, setItem] = useState<Item | null>(null);
+  const { serviceAccount, vault, variables: existing } = project;
+  const { host, layout } = useSurface();
+  const [item, setItem] = useState<{ id: string; title: string } | null>(null);
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<Variable[]>([]);
   const loadItems = useRpc(listItems);
   const loadFields = useRpc(listFields);
-  const { colors } = theme;
 
   const items = useQuery({
     queryKey: ["project-env", "vault-items", host.id, serviceAccount, vault],
@@ -42,15 +39,11 @@ export function VaultPicker({ host, theme, layout, serviceAccount, vault, replac
   const matches = (text: string) => text.toLowerCase().includes(query.trim().toLowerCase());
   const errorFor = ({ name, ref }: Variable) =>
     nameError(name, [...existing.map((v) => v.name), ...picked.filter((other) => other.ref !== ref).map((other) => other.name)]);
-  const press = (title: string, label: string, ref: string) => {
-    if (replacing) onReplace(ref);
-    else setPicked((before) => before.some((v) => v.ref === ref)
-      ? before.filter((v) => v.ref !== ref)
-      : [...before, { name: defaultName(title, label), ref }]);
-  };
+  const toggle = (variable: Variable) => setPicked((before) => before.some((v) => v.ref === variable.ref)
+    ? before.filter((v) => v.ref !== variable.ref) : [...before, variable]);
   const rows = item
     ? (fields.data?.fields ?? []).filter(({ label }) => matches(label)).map(({ label, ref }) => ({
-        key: ref, label, onPress: () => press(item.title, label, ref),
+        key: ref, label, onPress: () => replacing ? onReplace(ref) : toggle({ name: defaultName(item.title, label), ref }),
       }))
     : (items.data?.items ?? []).filter(({ title }) => matches(title)).map((entry) => ({
         key: entry.id, label: entry.title, onPress: () => { setItem(entry); setQuery(""); },
@@ -58,52 +51,27 @@ export function VaultPicker({ host, theme, layout, serviceAccount, vault, replac
   const empty = active.isPending ? `Loading ${item ? "fields" : "items"} from 1Password…`
     : active.isError ? null
     : query.trim() ? "No matches" : `No ${item ? "fields" : "items"} to show`;
-  const invalid = picked.some((variable) => errorFor(variable));
+  const search = item ? "Search fields" : "Search items";
 
   return (
     <Dialog
       fill
       title={replacing ? `Choose a field for ${replacing}` : "Add from 1Password"}
       onClose={onClose}
-      footer={<>
-        <Button theme={theme} label="Cancel" onPress={onClose} />
-        {replacing ? null : (
-          <Button
-            theme={theme}
-            primary
-            label={picked.length ? `Add ${picked.length}` : "Add"}
-            disabled={!picked.length || invalid}
-            onPress={() => onAdd(picked)}
-          />
-        )}
-      </>}
+      action={replacing ? null : {
+        label: picked.length ? `Add ${picked.length}` : "Add",
+        disabled: !picked.length || picked.some(errorFor),
+        onPress: () => onAdd(picked),
+      }}
     >
       {item ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Back to items"
-          onPress={() => { setItem(null); setQuery(""); }}
-          style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-        >
-          <Icon name="ChevronLeft" size={16} color={colors.foregroundMuted} />
-          <Text style={{ color: colors.foreground, fontSize: 14 }}>{item.title}</Text>
-        </Pressable>
-      ) : <Note theme={theme}>{vault}</Note>}
-      <TextInput
-        autoFocus={!layout.compact}
-        value={query}
-        onChangeText={setQuery}
-        placeholder={item ? "Search fields" : "Search items"}
-        placeholderTextColor={colors.foregroundMuted}
-        accessibilityLabel={item ? "Search fields" : "Search items"}
-        autoCapitalize="none"
-        autoCorrect={false}
-        style={inputStyle(theme)}
-      />
+        <BackLink label="Back to items" to={item.title} onPress={() => { setItem(null); setQuery(""); }} />
+      ) : <Note>{vault}</Note>}
+      <Field label={search} autoFocus={!layout.compact} value={query} onChangeText={setQuery} placeholder={search} />
       {active.isError ? (
         <View style={{ gap: 8, alignItems: "flex-start" }}>
-          <Note theme={theme} danger>Could not read this vault. Check the connection and vault access.</Note>
-          <Button theme={theme} label="Try again" onPress={() => void active.refetch()} />
+          <Note danger>Could not read this vault. Check the connection and vault access.</Note>
+          <Button label="Try again" onPress={() => void active.refetch()} />
         </View>
       ) : null}
       <FlatList
@@ -111,44 +79,32 @@ export function VaultPicker({ host, theme, layout, serviceAccount, vault, replac
         data={rows}
         extraData={picked}
         keyExtractor={({ key }) => key}
-        ListEmptyComponent={empty ? <Note theme={theme}>{empty}</Note> : null}
+        ListEmptyComponent={empty ? <Note>{empty}</Note> : null}
         renderItem={({ item: row }) => {
           const choice = item ? picked.find((v) => v.ref === row.key) : undefined;
           const problem = choice ? errorFor(choice) : null;
           const added = item && !replacing ? existing.filter((v) => v.ref === row.key).map((v) => v.name).join(", ") : "";
           const inside = item ? 0 : picked.filter((v) => v.ref.startsWith(`op://${vault}/${row.label}/`)).length;
           return (
-            <View style={{ borderBottomWidth: 1, borderBottomColor: colors.border, paddingVertical: 6, gap: 6 }}>
-              <Pressable
-                accessibilityRole={item && !replacing ? "checkbox" : "button"}
-                accessibilityLabel={row.label}
-                accessibilityState={item && !replacing ? { checked: Boolean(choice) } : undefined}
-                onPress={row.onPress}
-                style={{ minHeight: 34, flexDirection: "row", alignItems: "center", gap: 10 }}
-              >
-                {item && !replacing ? (
-                  <Icon name={choice ? "SquareCheck" : "Square"} size={18} color={choice ? colors.accent : colors.foregroundMuted} />
-                ) : null}
-                <Text style={{ flex: 1, color: colors.foreground, fontSize: 14 }}>{row.label}</Text>
-                {added ? <Note theme={theme}>{`Added as ${added}`}</Note> : null}
-                {inside ? <Note theme={theme}>{`${inside} selected`}</Note> : null}
-                {item ? null : <Icon name="ChevronRight" size={16} color={colors.foregroundMuted} />}
-              </Pressable>
+            <Choice
+              label={row.label}
+              note={added ? `Added as ${added}` : inside ? `${inside} selected` : undefined}
+              mark={item ? replacing ? "radio" : "checkbox" : undefined}
+              checked={Boolean(choice)}
+              onPress={row.onPress}
+            >
               {choice ? (
                 <View style={{ paddingLeft: 28, paddingBottom: 4, gap: 4 }}>
-                  <Note theme={theme}>Name in agent</Note>
-                  <TextInput
+                  <Note>Name in agent</Note>
+                  <Field
+                    label={`Name in agent for ${row.label}`}
                     value={choice.name}
                     onChangeText={(name) => setPicked((before) => before.map((v) => v.ref === choice.ref ? { ...v, name: name.trim() } : v))}
-                    accessibilityLabel={`Name in agent for ${row.label}`}
-                    autoCapitalize="none"
-                    autoCorrect={false}
-                    style={inputStyle(theme)}
                   />
-                  {problem ? <Note theme={theme} danger>{problem}</Note> : null}
+                  {problem ? <Note danger>{problem}</Note> : null}
                 </View>
               ) : null}
-            </View>
+            </Choice>
           );
         }}
       />

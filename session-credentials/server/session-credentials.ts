@@ -15,9 +15,8 @@ type Grant = { workspaceId: string; root: string; serviceAccount: string; variab
 
 function selectable(project: Project | null): Variable[] {
   const variables = project?.serviceAccount ? project.variables : [];
-  const counts = new Map<string, number>();
-  for (const { name } of variables) counts.set(name, (counts.get(name) ?? 0) + 1);
-  return variables.filter(({ name }) => counts.get(name) === 1 && name !== "OP_SERVICE_ACCOUNT_TOKEN");
+  return variables.filter(({ name }) =>
+    name !== "OP_SERVICE_ACCOUNT_TOKEN" && variables.filter((v) => v.name === name).length === 1);
 }
 
 function approvedVariables(
@@ -65,7 +64,7 @@ export function registerSessionCredentials(
     return { handle, agent, project, available, approved, revision, busy };
   }
 
-  const stopOpen = server.addHook("agent.open.before", async ({ request }, { signal }) => {
+  server.addHook("agent.open.before", async ({ request }, { signal }) => {
     if (request.purpose !== "interactive") return;
 
     const grant = grants.get(request.agentId);
@@ -78,7 +77,6 @@ export function registerSessionCredentials(
     const timer = setTimeout(stop, READ_BUDGET_MS);
     const values = await readFields(project?.serviceAccount ?? "", variables, budget.signal);
     clearTimeout(timer);
-    signal.removeEventListener("abort", stop);
     if (signal.aborted || grants.get(request.agentId) !== grant) return;
 
     const names = Object.keys(values).sort();
@@ -95,11 +93,11 @@ export function registerSessionCredentials(
     return { ...request, env, appendSystemPrompt: [...(request.appendSystemPrompt ?? []), credentialsNote(names, failed, other)] };
   });
 
-  const stopClose = server.addHook("agent.close.after", async ({ agent }) => {
+  server.addHook("agent.close.after", async ({ agent }) => {
     loaded.delete(agent.id);
   });
 
-  const stopArchive = server.addHook("agent.archive.after", async ({ agent }) => {
+  server.addHook("agent.archive.after", async ({ agent }) => {
     grants.delete(agent.id);
     loaded.delete(agent.id);
     reopens.delete(agent.id);
@@ -107,10 +105,11 @@ export function registerSessionCredentials(
 
   server.handle(sessionEnv, async (scope, { paseo }) => {
     const current = await session(scope, paseo);
+    const opened = current ? loaded.get(scope.agentId) : undefined;
     return {
       root: current ? current.project?.root ?? await mainCheckout(current.agent.cwd) : null,
-      names: current ? loaded.get(scope.agentId)?.names ?? null : null,
-      failed: current ? loaded.get(scope.agentId)?.failed ?? [] : [],
+      names: opened?.names ?? null,
+      failed: opened?.failed ?? [],
       available: current?.available.map(({ name }) => name).sort() ?? [],
       approved: current?.approved.map(({ name }) => name).sort() ?? [],
       revision: current?.revision ?? null,
@@ -132,17 +131,15 @@ export function registerSessionCredentials(
       const selected = current.available.filter(({ name }) => names.has(name));
       if (selected.length !== names.size) return "changed";
 
-      const additions = selected.filter(({ name }) => !current.approved.some((v) => v.name === name));
+      const additions = selected.filter((v) => !current.approved.includes(v));
       if (additions.length && current.project) {
         if (confirming) return "confirming";
         if (process.platform !== "darwin") return "unavailable";
         confirming = true;
-        try {
-          const title = (current.agent.title || "Untitled").replace(/\s+/g, " ").slice(0, 120);
-          if (!await confirmLocalApproval({ title, agentId, root: current.project.root }, current.project.serviceAccount, additions)) return "cancelled";
-        } finally {
-          confirming = false;
-        }
+        const title = (current.agent.title || "Untitled").replace(/\s+/g, " ").slice(0, 120);
+        const allowed = await confirmLocalApproval({ title, agentId, root: current.project.root }, current.project.serviceAccount, additions)
+          .finally(() => { confirming = false; });
+        if (!allowed) return "cancelled";
       }
 
       const ready = await session(input, paseo);
@@ -178,18 +175,7 @@ export function registerSessionCredentials(
     }
   }
 
-  const applies = createJobs<ApplyResult>();
-  server.handle(applySessionEnv, async (input, { paseo }) => ({
-    id: applies.start(apply(input, paseo).catch(() => "unknown" as const)),
-  }));
-  server.handle(applyStatus, ({ id }) => {
-    const result = applies.read(id);
-    return { result: result === undefined ? "unknown" : result };
-  });
-
-  return () => {
-    stopOpen();
-    stopClose();
-    stopArchive();
-  };
+  const applies = createJobs<ApplyResult>("unknown");
+  server.handle(applySessionEnv, (input, { paseo }) => applies.start(apply(input, paseo).catch(() => "unknown")));
+  server.handle(applyStatus, applies.read);
 }

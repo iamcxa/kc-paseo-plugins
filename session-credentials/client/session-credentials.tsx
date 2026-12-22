@@ -4,7 +4,8 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { type PluginComposerPillItemProps, type PluginPopoverProps, useRpc } from "@getpaseo/plugin/client";
 import { ComposerPill, Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { applySessionEnv, applyStatus, sessionEnv, type ApplyResult, type SessionCredentials, type SessionScope } from "../shared/config";
-import { basename, shortPath } from "./project-page";
+import { basename, shortPath } from "../shared/names";
+import { useJob } from "./queries";
 import { requestProject } from "./requested-project";
 
 type Theme = PluginPopoverProps["theme"];
@@ -24,8 +25,13 @@ function sameNames(a: string[], b: string[]) {
   return a.length === b.length && a.every((name) => b.includes(name));
 }
 
-function credentialsKey(hostId: string, { workspaceId, agentId }: SessionScope) {
-  return ["project-env", "session-env", hostId, workspaceId, agentId];
+function useSessionQuery(hostId: string, scope: SessionScope) {
+  const read = useRpc(sessionEnv);
+  return {
+    queryKey: ["project-env", "session-env", hostId, scope.workspaceId, scope.agentId],
+    queryFn: () => read(scope),
+    retry: false,
+  };
 }
 
 function CredentialSelection({ state, theme, applying, notice, apply, mappingsAction }: {
@@ -41,10 +47,9 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
   const loaded = names ?? [];
   const rows = [...new Set([...available, ...loaded])].sort();
   const changed = !sameNames(picked, approved) || !sameNames(approved, loaded);
-  const hasAction = revision !== null;
-  const reloadWithoutCredentials = hasAction && names === null && picked.length === 0;
+  const reloadWithoutCredentials = names === null && picked.length === 0;
   const needsReload = changed || reloadWithoutCredentials;
-  const canApply = hasAction && needsReload && !busy && !applying;
+  const canApply = needsReload && !busy && !applying;
   const { accent, accentForeground, border, foreground, foregroundMuted, surface1, surface2, statusDanger, statusSuccess, statusWarning } = theme.colors;
   const muted = { color: foregroundMuted, fontSize: theme.fontSize?.sm ?? 12 };
 
@@ -56,24 +61,15 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
   if (applying) status = picked.every((name) => approved.includes(name)) ? "Applying…" : "Approve in the Session Credentials window on the Paseo host";
   if (notice) status = notice;
 
-  if (rows.length === 0 && !reloadWithoutCredentials) {
+  if (revision === null || (rows.length === 0 && !reloadWithoutCredentials)) {
     return (
       <>
-        {mappingsAction ? (
-          <View style={[styles.line, styles.compactEmpty, { backgroundColor: surface1 }]}>
-            <Text style={[styles.grow, { color: foreground, fontSize: theme.fontSize?.base ?? 14 }]}>
-              {root ? `No variables for ${basename(root)}` : "No Git project here"}
-            </Text>
-            {mappingsAction}
-          </View>
-        ) : (
-          <View style={[styles.empty, { backgroundColor: surface1 }]}>
-            <Text style={{ color: foreground, fontSize: theme.fontSize?.base ?? 14 }}>
-              {root ? `No variables for ${basename(root)}` : "This conversation is not in a Git project."}
-            </Text>
-            {root ? <Text style={muted}>{shortPath(root)}</Text> : null}
-          </View>
-        )}
+        <View style={[mappingsAction ? [styles.line, styles.compactEmpty] : styles.empty, { backgroundColor: surface1 }]}>
+          <Text style={[mappingsAction ? styles.grow : null, { color: foreground, fontSize: theme.fontSize?.base ?? 14 }]}>
+            {root ? `No variables for ${basename(root)}` : mappingsAction ? "No Git project here" : "This conversation is not in a Git project."}
+          </Text>
+          {mappingsAction ?? (root ? <Text style={muted}>{shortPath(root)}</Text> : null)}
+        </View>
         {notice ? <Text accessibilityLiveRegion="polite" style={muted}>{notice}</Text> : null}
       </>
     );
@@ -82,7 +78,7 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
   const statusLabel = (
     <Text accessibilityLiveRegion="polite" style={[muted, !mappingsAction && styles.grow]}>{status}</Text>
   );
-  const applyAction = hasAction && (
+  const applyAction = (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ disabled: !canApply, busy: applying }}
@@ -144,45 +140,24 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
             {applyAction}
           </View>
         </View>
-      ) : (hasAction || Boolean(notice)) && (
-        <View style={styles.line}>{statusLabel}{applyAction}</View>
-      )}
+      ) : <View style={styles.line}>{statusLabel}{applyAction}</View>}
     </>
   );
 }
 
 function CredentialsPopover({ agentId, workspaceId, host, layout, theme, close, openMappings }:
   PluginPopoverProps & SessionScope & { openMappings(): void }) {
-  const read = useRpc(sessionEnv);
-  const write = useRpc(applySessionEnv);
   const scope = { agentId, workspaceId };
   const query = useQuery({
-    queryKey: credentialsKey(host.id, scope),
-    queryFn: () => read(scope),
+    ...useSessionQuery(host.id, scope),
     refetchOnMount: layout.compact ? false : "always",
     retryOnMount: !layout.compact,
     refetchInterval: 3000,
-    retry: false,
   });
-  const mutation = useMutation({
-    mutationFn: (selection: { names: string[]; revision: string }) => write({ ...scope, ...selection }),
-  });
-  const poll = useRpc(applyStatus);
-  const jobId = mutation.data?.id;
-  const job = useQuery({
-    queryKey: ["project-env", "apply", host.id, jobId],
-    queryFn: async () => {
-      const { result } = await poll({ id: jobId ?? "" });
-      if (result) await query.refetch();
-      return result;
-    },
-    enabled: Boolean(jobId),
-    refetchInterval: ({ state }) => state.data ? false : 1000,
-  });
-  const applying = mutation.isPending || (Boolean(jobId) && !job.data);
+  const job = useJob(useRpc(applySessionEnv), useRpc(applyStatus), query.refetch);
   const { foreground, foregroundMuted, surface1, surface2 } = theme.colors;
   const state = query.data;
-  const notice = mutation.isError ? messages.unknown : job.data ? messages[job.data] : "";
+  const notice = job.failed ? messages.unknown : job.result ? messages[job.result] : "";
   const mappingBackground = layout.compact ? "transparent" : surface1;
   const mappingsAction = (
     <Pressable
@@ -222,10 +197,10 @@ function CredentialsPopover({ agentId, workspaceId, host, layout, theme, close, 
           key={state.revision}
           state={state}
           theme={theme}
-          applying={applying}
+          applying={job.running}
           notice={notice}
           mappingsAction={layout.compact ? mappingsAction : undefined}
-          apply={(names, revision) => mutation.mutate({ names, revision })}
+          apply={(names, revision) => job.start({ ...scope, names, revision })}
         />
       )}
     </View>
@@ -235,21 +210,10 @@ function CredentialsPopover({ agentId, workspaceId, host, layout, theme, close, 
 export function SessionCredentialsPill({ agentId, workspaceId, host, layout, openPopover, openMappings }:
   PluginComposerPillItemProps & { openMappings(): void }) {
   const scope = { agentId, workspaceId };
-  const read = useRpc(sessionEnv);
+  const session = useSessionQuery(host.id, scope);
   const cache = useQueryClient();
-  const prepare = useMutation({
-    mutationFn: () => cache.prefetchQuery({
-      queryKey: credentialsKey(host.id, scope),
-      queryFn: () => read(scope),
-      retry: false,
-    }),
-  });
-  const { data } = useQuery({
-    queryKey: credentialsKey(host.id, scope),
-    queryFn: () => read(scope),
-    staleTime: 30_000,
-    retry: false,
-  });
+  const prepare = useMutation({ mutationFn: () => cache.prefetchQuery(session) });
+  const { data } = useQuery({ ...session, staleTime: 30_000 });
   const count = data?.names?.length ?? 0;
   const open = () => openPopover((props) => (
     <CredentialsPopover {...props} {...scope} openMappings={openMappings} />

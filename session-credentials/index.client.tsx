@@ -3,13 +3,13 @@ import { SessionCredentialsPill } from "./client/session-credentials";
 import { CredentialSettings } from "./client/settings-screen";
 
 export default function contribute(client: PluginClientContext) {
-  const removeSettings = client.addSettingsScreen({
+  client.addSettingsScreen({
     id: "projects",
     title: "Session Credentials",
     icon: "KeyRound",
     Component: CredentialSettings,
   });
-  const removeCommand = client.addCommandCenterItem({
+  client.addCommandCenterItem({
     id: "open-settings",
     title: "Session Credentials settings",
     icon: "KeyRound",
@@ -18,15 +18,12 @@ export default function contribute(client: PluginClientContext) {
       openSettings("projects");
     },
   });
-  const removePill = client.addComposerPillItem({
+  client.addComposerPillItem({
     id: "session-credentials",
     title: "Session credentials",
     // biome-ignore lint/correctness/noComponentHookFactories: Paseo registers this host-bound component once per plugin activation.
     Component: (props) => <SessionCredentialsPill {...props} openMappings={() => client.openSettings("projects")} />,
   });
-  return () => {
-    removePill();
-    removeCommand();
-    removeSettings();
-  };
+  // Paseo removes the registrations when the plugin stops.
+  return () => {};
 }

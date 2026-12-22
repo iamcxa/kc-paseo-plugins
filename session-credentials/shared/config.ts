@@ -1,15 +1,15 @@
 import { defineRpc, defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
+import { SHAPE } from "./names";
 
-export const variableName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/);
+const text = z.string().min(1);
+const job = z.object({ id: z.string() });
+const variableName = z.string().regex(SHAPE);
 
-const variable = z.object({
-  name: variableName,
-  ref: z.string().startsWith("op://"),
-});
+const variable = z.object({ name: variableName, ref: z.string().startsWith("op://") });
 
 const project = z.object({
-  root: z.string().min(1),
+  root: text,
   serviceAccount: z.string().default(""),
   vault: z.string().default(""),
   variables: z.array(variable).default([]),
@@ -29,33 +29,35 @@ export const settingsDocument = defineSettings({
   }),
 });
 
-const tokenState = z.enum(["missing", "truncated", "invalid", "ok", "unsupported"]);
-const tokenResult = z.object({ state: tokenState, vaults: z.array(z.string()) });
+const tokenResult = z.object({
+  state: z.enum(["missing", "truncated", "invalid", "ok", "unsupported"]),
+  vaults: z.array(z.string()),
+});
 
 export const tokenStatus = defineRpc({
   name: "token.status",
-  input: z.object({ serviceAccount: z.string().min(1) }),
+  input: z.object({ serviceAccount: text }),
   output: tokenResult,
 });
 export type TokenStatus = z.output<typeof tokenStatus.output>;
 
 export const storeToken = defineRpc({
   name: "token.store",
-  input: z.object({ serviceAccount: z.string().min(1), token: z.string().min(1) }),
+  input: z.object({ serviceAccount: text, token: text }),
   output: tokenResult,
 });
 
 export const listItems = defineRpc({
   name: "vault.items",
-  input: z.object({ serviceAccount: z.string().min(1), vault: z.string().min(1) }),
+  input: z.object({ serviceAccount: text, vault: text }),
   output: z.object({ items: z.array(z.object({ id: z.string(), title: z.string() })) }),
 });
 
 export const listFields = defineRpc({
   name: "vault.fields",
   input: z.object({
-    serviceAccount: z.string().min(1),
-    vault: z.string().min(1),
+    serviceAccount: text,
+    vault: text,
     item: z.object({ id: z.string().regex(/^[A-Za-z0-9]+$/), title: z.string() }),
   }),
   output: z.object({ fields: z.array(z.object({ label: z.string(), ref: z.string() })) }),
@@ -63,11 +65,11 @@ export const listFields = defineRpc({
 
 export const checkField = defineRpc({
   name: "field.check",
-  input: z.object({ serviceAccount: z.string().min(1), ref: variable.shape.ref }),
+  input: z.object({ serviceAccount: text, ref: variable.shape.ref }),
   output: z.object({ ok: z.boolean() }),
 });
 
-const sessionScope = z.object({ agentId: z.string().min(1), workspaceId: z.string().min(1) });
+const sessionScope = z.object({ agentId: text, workspaceId: text });
 export type SessionScope = z.output<typeof sessionScope>;
 
 export const sessionEnv = defineRpc({
@@ -88,8 +90,8 @@ export type SessionCredentials = z.output<typeof sessionEnv.output>;
 
 export const applySessionEnv = defineRpc({
   name: "session.env.apply",
-  input: sessionScope.extend({ names: z.array(variableName), revision: z.string().min(1) }),
-  output: z.object({ id: z.string() }),
+  input: sessionScope.extend({ names: z.array(variableName), revision: text }),
+  output: job,
 });
 
 const applyResult = z.enum(["applied", "pending", "cancelled", "changed", "busy", "confirming", "unavailable", "unknown"]);
@@ -97,7 +99,7 @@ export type ApplyResult = z.output<typeof applyResult>;
 
 export const applyStatus = defineRpc({
   name: "session.env.status",
-  input: z.object({ id: z.string() }),
+  input: job,
   output: z.object({ result: applyResult.nullable() }),
 });
 
@@ -120,20 +122,19 @@ export const startImport = defineRpc({
   name: "env.import.start",
   input: z.object({
     accountId: z.string().regex(/^[A-Za-z0-9]+$/),
-    serviceAccount: z.string().min(1),
-    vault: z.string().min(1),
+    serviceAccount: text,
+    vault: text,
     title: itemTitle,
-    entries: z.array(z.object({ name: variableName, value: z.string().min(1) })).min(1),
+    entries: z.array(z.object({ name: variableName, value: text })).min(1),
   }),
-  output: z.object({ id: z.string() }),
+  output: job,
 });
+
+const importResult = z.union([z.object({ variables: z.array(variable) }), z.object({ error: z.string() })]);
+export type ImportResult = z.output<typeof importResult>;
 
 export const importStatus = defineRpc({
   name: "env.import.status",
-  input: z.object({ id: z.string() }),
-  output: z.discriminatedUnion("state", [
-    z.object({ state: z.literal("waiting") }),
-    z.object({ state: z.literal("saved"), variables: z.array(variable) }),
-    z.object({ state: z.literal("failed"), message: z.string() }),
-  ]),
+  input: job,
+  output: z.object({ result: importResult.nullable() }),
 });
