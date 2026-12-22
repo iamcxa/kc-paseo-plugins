@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
   "initial-version": "0.1.0",
-  "separate-pull-requests": false,
+  "separate-pull-requests": true,
   "include-component-in-tag": true,
   "include-v-in-tag": true,
   "tag-separator": "-",
@@ -9,6 +9,11 @@
     "project-env": {
       "release-type": "node",
       "component": "project-env"
+    },
+    "session-credentials": {
+      "release-type": "node",
+      "component": "session-credentials",
+      "bump-minor-pre-major": true
     }
   }
 }

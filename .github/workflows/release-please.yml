@@ -7,15 +7,42 @@ on:
 permissions:
   contents: write
   pull-requests: write
+  actions: write
+  issues: write
 
 jobs:
   release-please:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
     steps:
       # Same pinned revision as kc-claude-plugins (release-please 17.3.0, honors initial-version).
       - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4
+        id: release
         with:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+      # GitHub starts no pull request checks for a pull request that GITHUB_TOKEN opened.
+      - name: Check the release pull requests
+        if: steps.release.outputs.prs_created == 'true'
+        env:
+          PRS: ${{ steps.release.outputs.prs }}
+        run: |
+          jq -r '.[].headBranchName | select(endswith("--session-credentials"))' <<< "$PRS" | while read -r branch; do
+            gh workflow run ci.yml --ref "$branch"
+          done
+      # The registry never picks up a new version of a Git plugin by itself.
+      - name: Open a reminder to submit the release
+        if: steps.release.outputs['session-credentials--release_created'] == 'true'
+        env:
+          TAG: ${{ steps.release.outputs['session-credentials--tag_name'] }}
+        run: |
+          source="https://github.com/$GH_REPO/tree/$TAG/session-credentials"
+          gh issue create --title "Submit $TAG to the Paseo registry" --body "The listing stays on the previous version until this release is submitted.
+
+          1. Check that \`ci\` passed on the tagged commit.
+          2. [Open the submission form](https://github.com/getpaseo/plugins/issues/new?template=submit-plugin.yml&title=Session+Credentials&source=$source), tick **Utils** and submit it.
+          3. Close this issue when https://paseo.sh/plugins shows the new version."

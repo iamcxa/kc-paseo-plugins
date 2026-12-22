@@ -1,0 +1,14 @@
+version: 2
+updates:
+  # npm is left out: the packages Paseo provides must stay at the plugin's minimum Paseo version.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 14
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        patterns: ["*"]
