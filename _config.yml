@@ -16,6 +16,8 @@ defaults:
     values: { title: "Home", nav_order: 1 }
 
 exclude:
+  - AGENTS.md
+  - RELEASING.md
   - Gemfile
   - Gemfile.lock
   - vendor
