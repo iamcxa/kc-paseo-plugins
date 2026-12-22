@@ -12,7 +12,7 @@ type Theme = PluginPopoverProps["theme"];
 const messages: Record<ApplyResult, string> = {
   applied: "",
   pending: "Selection saved. Select Apply and reload again.",
-  cancelled: "Approval cancelled.",
+  cancelled: "Not approved. Nothing changed.",
   changed: "Mappings changed. Review your selection.",
   busy: "Wait until this conversation is idle.",
   confirming: "Another approval is open on the host.",
@@ -53,7 +53,7 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
   else if (!sameNames(picked, approved)) status = "Changes apply after reload";
   else if (failed.length) status = "1Password did not return every field";
   else if (changed) status = "Changes apply after reload";
-  if (applying) status = "Applying… Approve on the host if asked";
+  if (applying) status = picked.every((name) => approved.includes(name)) ? "Applying…" : "Approve in the Session Credentials window on the Paseo host";
   if (notice) status = notice;
 
   if (rows.length === 0 && !reloadWithoutCredentials) {
