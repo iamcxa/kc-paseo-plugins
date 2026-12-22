@@ -1,0 +1,106 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "files": {
+    "includes": ["**/*.{js,jsx,cjs,mjs,ts,tsx,cts,mts,json}", "!package-lock.json", "!!**/node_modules"]
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "correctness": {
+        "noUndeclaredDependencies": "error",
+        "noUnusedFunctionParameters": "error",
+        "noUnusedImports": "error",
+        "noUnusedPrivateClassMembers": "error",
+        "noUnusedVariables": "error"
+      },
+      "security": {
+        "noGlobalEval": "error",
+        "noSecrets": "error"
+      },
+      "nursery": {
+        "noUselessAssignment": "error"
+      },
+      "style": {
+        "useImportType": "error"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["index.client.tsx", "client/**"],
+      "linter": {
+        "rules": {
+          "correctness": { "noNodejsModules": "error" },
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "document": "Use Paseo's cross-platform UI APIs.",
+                  "localStorage": "Use Paseo's settings and state APIs.",
+                  "navigator": "Use the platform provided by Paseo.",
+                  "sessionStorage": "Use Paseo's state APIs.",
+                  "window": "Use Paseo's cross-platform UI APIs."
+                }
+              }
+            },
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/server/**", "**/index.server*", "@getpaseo/plugin/server", "@getpaseo/plugin/server/**", "@getpaseo/plugin/client/host"],
+                    "message": "The client may use shared contracts and the public Paseo client APIs."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["shared/**"],
+      "linter": {
+        "rules": {
+          "correctness": { "noNodejsModules": "error" },
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/client/**", "**/server/**", "**/index.client*", "**/index.server*", "@getpaseo/plugin/client", "@getpaseo/plugin/client/**", "@getpaseo/plugin/server", "@getpaseo/plugin/server/**", "react", "react/**", "react-native", "@tanstack/react-query"],
+                    "message": "Shared contracts must work in both runtimes."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["index.server.ts", "server/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**/client/**", "**/index.client*", "@getpaseo/plugin/client", "@getpaseo/plugin/client/**", "react", "react/**", "react-native", "@tanstack/react-query"],
+                    "message": "The server may use shared contracts and the public Paseo server APIs."
+                  }
+                ]
+              }
+            }
+          },
+          "suspicious": { "noConsole": "error" }
+        }
+      }
+    }
+  ]
+}

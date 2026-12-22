@@ -1,0 +1,15 @@
+{
+  "id": "paseo-project-env",
+  "name": "Session Credentials",
+  "description": "Map 1Password fields to environment variables and choose which ones each Paseo conversation loads.",
+  "icon": "assets/icon.png",
+  "media": [
+    "assets/hero.png",
+    "assets/quick-start.png",
+    "assets/project-settings.png",
+    "assets/session-credentials.png"
+  ],
+  "requirements": {
+    "paseo": ">=0.21.1"
+  }
+}

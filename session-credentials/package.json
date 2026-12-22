@@ -1,0 +1,32 @@
+{
+  "name": "paseo-project-env",
+  "description": "Map 1Password fields to environment variables and choose which ones each Paseo conversation loads.",
+  "private": true,
+  "version": "0.0.0",
+  "files": [
+    "paseo-plugin.json",
+    "OVERVIEW.md",
+    "index.client.tsx",
+    "index.server.ts",
+    "assets/",
+    "client/",
+    "server/",
+    "shared/"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "check": "npm run lint && npm run typecheck && node scripts/check-package.mjs",
+    "lint": "biome lint --error-on-warnings ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.11",
+    "@getpaseo/plugin": "0.21.1",
+    "@tanstack/react-query": "^5.90.11",
+    "@types/node": "^22.20.5",
+    "@types/react": "~19.2.0",
+    "react": "19.1.0",
+    "react-native": "0.81.5",
+    "typescript": "^5.9.3",
+    "zod": "^4.4.3"
+  }
+}
