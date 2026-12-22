@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import { View } from "react-native";
 import { useRpc } from "@getpaseo/plugin/client";
 import { TextInput } from "@getpaseo/plugin/client/ui";
 import { storeToken } from "../shared/config";
@@ -82,17 +83,26 @@ export function ConnectionPicker({ connections, serviceAccount, vault, onPick, o
   const [account, setAccount] = useState(serviceAccount || (connections.length === 1 ? connections[0] : ""));
   const token = useToken(host.id, account);
   const vaults = token.data?.vaults ?? [];
+  const [picked, setPicked] = useState(vault);
+  const only = vaults.length === 1 ? vaults[0] : "";
+  const chosen = vaults.includes(picked) ? picked : only;
   return (
     <Dialog
       title="Choose a connection and vault"
       onClose={onClose}
-      footer={<Button theme={theme} label="Add connection" onPress={onAdd} />}
+      footer={<>
+        <Button theme={theme} label="Cancel" onPress={onClose} />
+        <Button theme={theme} primary label="Use this vault" disabled={!chosen} onPress={() => onPick(account, chosen)} />
+      </>}
     >
       <Note theme={theme}>Connection</Note>
       {connections.map((name) => (
         <Choice key={name} theme={theme} label={name} selected={name === account} onPress={() => setAccount(name)} />
       ))}
       {connections.length ? null : <Note theme={theme}>No connections yet. Add one to continue.</Note>}
+      <View style={{ alignItems: "flex-start" }}>
+        <Button theme={theme} label="Add connection" onPress={onAdd} />
+      </View>
       {account ? <Note theme={theme}>Vault</Note> : null}
       {account && token.isPending ? <Note theme={theme}>Loading vaults…</Note> : null}
       {token.data && token.data.state !== "ok" ? <Note theme={theme} danger>{tokenLabel[token.data.state]}</Note> : null}
@@ -101,8 +111,8 @@ export function ConnectionPicker({ connections, serviceAccount, vault, onPick, o
           key={name}
           theme={theme}
           label={name}
-          selected={account === serviceAccount && name === vault}
-          onPress={() => onPick(account, name)}
+          selected={name === chosen}
+          onPress={() => setPicked(name)}
         />
       ))}
     </Dialog>
