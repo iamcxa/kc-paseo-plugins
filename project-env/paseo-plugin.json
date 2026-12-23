@@ -1,8 +1,0 @@
-{
-  "id": "paseo-project-env",
-  "media": [],
-  "requirements": {
-    "paseo": ">=0.12.0"
-  },
-  "name": "Project environment"
-}
