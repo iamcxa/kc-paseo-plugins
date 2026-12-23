@@ -59,7 +59,11 @@ jobs:
           TAG: ${{ needs.release-please.outputs.tag_name }}
           RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
         working-directory: session-credentials
-        run: bash ../.github/scripts/verify-session-credentials-release.sh
+        shell: bash
+        run: |
+          test -n "$RELEASE_SHA"
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          bash ../.github/scripts/verify-session-credentials-release.sh
       - run: npm ci --ignore-scripts
         working-directory: session-credentials
       - run: npm run check
@@ -87,6 +91,10 @@ jobs:
           TAG: ${{ needs.release-please.outputs.tag_name }}
           RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
         working-directory: session-credentials
-        run: bash ../.github/scripts/verify-session-credentials-release.sh
+        shell: bash
+        run: |
+          test -n "$RELEASE_SHA"
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          bash ../.github/scripts/verify-session-credentials-release.sh
       - run: npm publish --ignore-scripts
         working-directory: session-credentials
