@@ -1,4 +1,4 @@
-// Installs a plugin folder, as committed at HEAD, into a throwaway Paseo host and checks that it runs.
+// Packs a plugin as committed at HEAD, installs the packed files into a throwaway Paseo host and checks that it runs.
 // Usage: node .github/scripts/install-plugin.mjs <plugin-folder> [paseo-version]
 // The version defaults to the minimum in the plugin's requirements.
 import { execFileSync } from "node:child_process";
@@ -15,7 +15,7 @@ const home = join(work, "home");
 const cli = join(work, "cli/node_modules/.bin/paseo");
 // Nothing may point the CLI at the developer's own Paseo host.
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("PASEO_")));
-const run = (command, args) => execFileSync(command, args, { env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+const run = (command, args, cwd) => execFileSync(command, args, { cwd, env, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
 const paseo = (...args) => run(cli, [...args, "--home", home]);
 
 const port = await new Promise((resolve, reject) => {
@@ -37,6 +37,8 @@ try {
   const minimum = /^>=(\d+\.\d+\.\d+)$/.exec(requirements?.paseo ?? "")?.[1];
   const version = requested ?? minimum;
   if (!version) throw new Error("requirements.paseo must have the form >=X.Y.Z.");
+  const [{ filename }] = JSON.parse(run("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", work], plugin));
+  run("tar", ["-xzf", join(work, filename), "-C", work]);
 
   run("npm", ["install", "--prefix", join(work, "cli"), "--no-audit", "--no-fund", `@getpaseo/cli@${version}`]);
   paseo("daemon", "config", "set", "daemon.listen", `127.0.0.1:${port}`, "--string");
@@ -44,7 +46,7 @@ try {
   paseo("daemon", "config", "set", "pluginsEnabled", "true");
   started = true;
   paseo("daemon", "start", "--timeout", "180");
-  paseo("plugin", "install", plugin, "--json");
+  paseo("plugin", "install", join(work, "package"), "--json");
   const row = JSON.parse(paseo("plugin", "ls", "--json")).find((entry) => entry.id === id);
   if (row?.status !== "running" || row.error) throw new Error(`${id} did not load: ${JSON.stringify(row)}`);
   console.log(`${id} runs on Paseo ${paseo("--version").trim()}.`);

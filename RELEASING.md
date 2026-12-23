@@ -3,8 +3,12 @@
 1. Title pull requests as conventional commits scoped to the folder, such as `fix(session-credentials): …`. The title becomes the squash commit, and Release Please builds the version and changelog from it. Never edit those by hand.
 2. Release Please keeps one release pull request open. Before merging it, check that the `ci` workflow passed on its branch and that the listing text and screenshots match the plugin.
 3. Merging it is the release. It creates the tag `session-credentials-vX.Y.Z` and the GitHub release.
-4. Follow the reminder issue that the release opens. The Paseo registry never updates a Git plugin by itself, so every version is submitted again, pinned to its tag.
+4. The `publish-session-credentials` job in `release-please.yml` checks out that tag, checks the version and runs the plugin checks before publishing to npm using trusted publishing. The Paseo registry can then pick up the new npm version automatically.
+
+For the switch to npm, after merging the packaging change and before merging the next release pull request, the maintainer must publish `paseo-session-credentials@0.1.0` once from the merged `session-credentials/` folder and register `iamcxa/kc-paseo-plugins` with workflow filename `release-please.yml` as the package's trusted publisher on npm. See [npm trusted publishing](https://docs.npmjs.com/trusted-publishers). Resubmit the Paseo registry listing once using `npm:paseo-session-credentials`.
+
+If publishing fails, open the original `release-please` workflow run in GitHub Actions and select **Re-run failed jobs**. This retries the publish job with the original release tag and successful Release Please job's outputs.
 
 If a release is bad, revert the change on `main` and release the revert as a new version. Never move a tag: the registry pins its commit.
 
-Run the checks locally with `npm run check` in `session-credentials/`. After committing, run `node .github/scripts/install-plugin.mjs session-credentials` from the root. It installs the commit into a throwaway Paseo host and never touches `~/.paseo`.
+Run the checks locally with `npm run check` in `session-credentials/`. After committing, run `node .github/scripts/install-plugin.mjs session-credentials` from the root. It packs the committed plugin and installs the unpacked tarball into a throwaway Paseo host. Repeat with `latest` as the second argument to check the latest Paseo version. Neither run touches `~/.paseo`.
