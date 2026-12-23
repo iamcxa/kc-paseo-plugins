@@ -17,11 +17,27 @@ paseo plugin install npm:paseo-session-credentials
 paseo plugin ls session-credentials
 ```
 
-If you installed Session Credentials from Git, run `paseo plugin remove session-credentials` before the npm install command above. Paseo allows only one installation with that plugin ID.
-
 You can also paste this prompt into an agent on the same Paseo host:
 
-> On my macOS Paseo host, check that Paseo is 0.21.1 or later and that Git and `op` are available. Install Session Credentials with `paseo plugin install npm:paseo-session-credentials`. Ask me before enabling plugins if the host switch is off. Run `paseo plugin ls session-credentials` and confirm that it says `running`. Point me to **Settings → Plugins → Session Credentials** so I can enter my 1Password service account token and add mappings myself.
+> On my macOS Paseo host, check that Paseo is 0.21.1 or later and that Git and `op` are available. If Session Credentials is already installed from Git, follow the migration instructions below with me. Otherwise install it with `paseo plugin install npm:paseo-session-credentials`. Ask me before enabling plugins if the host switch is off. Run `paseo plugin ls session-credentials` and confirm that it says `running`. Point me to **Settings → Plugins → Session Credentials** so I can enter my 1Password service account token and add mappings myself.
+
+## Move from a Git installation
+
+Paseo allows only one installation with the `session-credentials` plugin ID. Removing the Git installation deletes its saved plugin settings. On the Mac hosting Paseo, back up `projects.json` before removing the plugin, then restore it and reload the npm installation. For the default Paseo home, run:
+
+```sh
+settings="$HOME/.paseo/plugin-settings/session-credentials"
+backup=$(mktemp -d "$HOME/session-credentials-backup.XXXXXX") &&
+cp -p "$settings/projects.json" "$backup/projects.json" &&
+paseo plugin remove session-credentials &&
+paseo plugin install npm:paseo-session-credentials &&
+mkdir -p "$settings" &&
+cp -p "$backup/projects.json" "$settings/projects.json" &&
+paseo plugin reload session-credentials &&
+paseo plugin ls session-credentials
+```
+
+If you have no `projects.json` yet, remove the Git installation and run the npm install command above.
 
 ## Move from Project environment
 
