@@ -8,12 +8,15 @@ permissions:
   contents: write
   pull-requests: write
   actions: write
-  issues: write
 
 jobs:
   release-please:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      release_created: ${{ steps.release.outputs['session-credentials--release_created'] }}
+      tag_name: ${{ steps.release.outputs['session-credentials--tag_name'] }}
+      sha: ${{ steps.release.outputs['session-credentials--sha'] }}
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
@@ -34,15 +37,64 @@ jobs:
           jq -r '.[].headBranchName | select(endswith("--session-credentials"))' <<< "$PRS" | while read -r branch; do
             gh workflow run ci.yml --ref "$branch"
           done
-      # The registry never picks up a new version of a Git plugin by itself.
-      - name: Open a reminder to submit the release
-        if: steps.release.outputs['session-credentials--release_created'] == 'true'
-        env:
-          TAG: ${{ steps.release.outputs['session-credentials--tag_name'] }}
-        run: |
-          source="https://github.com/$GH_REPO/tree/$TAG/session-credentials"
-          gh issue create --title "Submit $TAG to the Paseo registry" --body "The listing stays on the previous version until this release is submitted.
 
-          1. Check that \`ci\` passed on the tagged commit.
-          2. [Open the submission form](https://github.com/getpaseo/plugins/issues/new?template=submit-plugin.yml&title=Session+Credentials&source=$source), tick **Utils** and submit it.
-          3. Close this issue when https://paseo.sh/plugins shows the new version."
+  check-session-credentials:
+    needs: release-please
+    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify the released version
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
+        working-directory: session-credentials
+        shell: bash
+        run: |
+          test -n "$RELEASE_SHA"
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          bash ../.github/scripts/verify-session-credentials-release.sh
+      - run: npm ci --ignore-scripts
+        working-directory: session-credentials
+      - run: npm run check
+        working-directory: session-credentials
+
+  publish-session-credentials:
+    needs: [release-please, check-session-credentials]
+    if: ${{ !cancelled() && needs.release-please.outputs.release_created == 'true' && needs.check-session-credentials.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/tags/${{ needs.release-please.outputs.tag_name }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Verify the released version
+        env:
+          TAG: ${{ needs.release-please.outputs.tag_name }}
+          RELEASE_SHA: ${{ needs.release-please.outputs.sha }}
+        working-directory: session-credentials
+        shell: bash
+        run: |
+          test -n "$RELEASE_SHA"
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          bash ../.github/scripts/verify-session-credentials-release.sh
+      - run: npm publish --ignore-scripts
+        working-directory: session-credentials

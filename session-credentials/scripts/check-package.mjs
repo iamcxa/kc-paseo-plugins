@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const read = (path) => readFileSync(join(root, path), "utf8");
 const manifest = JSON.parse(read("paseo-plugin.json"));
+const metadata = JSON.parse(read("package.json"));
 const overview = read("OVERVIEW.md");
 const [{ files }] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
   cwd: root,
@@ -14,6 +15,9 @@ const [{ files }] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json
 
 if (!manifest.id || !manifest.description?.trim()) {
   throw new Error("Manifest needs a plugin ID and a description.");
+}
+if (metadata.name !== "paseo-session-credentials" || metadata.description !== manifest.description) {
+  throw new Error("Package name and description must match the market listing.");
 }
 if (!Array.isArray(manifest.media) || !manifest.media.some((path) => /\.(png|jpe?g|webp|gif)$/i.test(path))) {
   throw new Error("Manifest needs an interface screenshot.");

@@ -1,8 +1,12 @@
 {
-  "name": "session-credentials",
+  "name": "paseo-session-credentials",
   "description": "Map 1Password fields to environment variables and choose which ones each Paseo conversation loads.",
-  "private": true,
   "version": "0.1.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/iamcxa/kc-paseo-plugins.git",
+    "directory": "session-credentials"
+  },
   "files": [
     "paseo-plugin.json",
     "OVERVIEW.md",
