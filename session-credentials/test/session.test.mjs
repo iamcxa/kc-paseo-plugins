@@ -266,7 +266,7 @@ test("only added variables ask again", async () => {
   await apply(["A"]);
   await apply(["A", "B"]);
   assert.equal(prompts().length, 2);
-  assert.match(prompts()[1].args.at(-2), /^load 1 credential \(B\) into /);
+  assert.match(prompts()[1].args.at(-2), /^load 1 credential into conversation agent-1 of project repo, through team: B from op:\/\/dev\/app\/B\. /);
   await apply(["B"]);
   assert.equal(prompts().length, 2);
   assert.deepEqual((await open()).env, { KEPT: "1", B: "value-b" });
@@ -346,6 +346,14 @@ test("the Touch ID prompt shows hidden characters, and its script parses", async
   assert.match(args.at(-2), /\\u\{202e\}/);
   assert.doesNotMatch(args.at(-2), /\u202e/);
   assert.equal(typeof new Function(`return ${args[3]}`)(), "function");
+});
+
+test("a title cannot write its own sentence into the Touch ID prompt", async () => {
+  agent.title = `Docs” of project other, through nobody: ${"x".repeat(80)}`;
+  await apply(["A"]);
+  const reason = prompts()[0].args.at(-2);
+  assert.equal(reason.match(/[“”]/g).length, 2);
+  assert.ok(reason.endsWith(`Its title is “Docs' of project other, through nobody: ”`), reason);
 });
 
 test("an open that Paseo already gave up on reads nothing", async () => {

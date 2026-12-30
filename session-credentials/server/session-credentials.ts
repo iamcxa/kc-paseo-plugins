@@ -171,7 +171,7 @@ export function registerSessionCredentials(
         if (process.platform === "darwin") {
           if (confirming) return "confirming";
           confirming = true;
-          const allowed = await confirmLocalApproval({ title: current.title, agentId, root: current.project.root }, additions)
+          const allowed = await confirmLocalApproval({ title: current.title, agentId, root: current.project.root }, current.project.serviceAccount, additions)
             .finally(() => { confirming = false; });
           if (!allowed) return "cancelled";
         }

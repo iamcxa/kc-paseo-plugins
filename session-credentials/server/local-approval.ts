@@ -26,14 +26,19 @@ const script = `function run([reason, seconds]) {
   return allowed === true;
 }`;
 
+// A title or an item name must not be able to close a quote and write its own sentence into the prompt.
+const shown = (value: string) => visible(value).replace(/["“”]/g, "'");
+
 export async function confirmLocalApproval(
   { title, agentId, root }: { title: string; agentId: string; root: string },
+  serviceAccount: string,
   additions: Variable[],
 ) {
   const count = additions.length === 1 ? "1 credential" : `${additions.length} credentials`;
-  const names = additions.map(({ name }) => name).join(", ");
-  // macOS puts the program name and "is trying to" before this. The title comes late, so it cannot push the names away.
-  const reason = `load ${count} (${names}) into the Paseo conversation “${visible(title)}” (ID ${agentId.slice(0, 8)}), project ${visible(basename(root))}`;
+  const fields = additions.map(({ name, ref }) => `${name} from ${shown(ref)}`).join(", ");
+  // macOS puts the program name and "is trying to" before this. What the title cannot change comes first.
+  const reason = `load ${count} into conversation ${agentId.slice(0, 8)} of project ${shown(basename(root))}, `
+    + `through ${shown(serviceAccount)}: ${fields}. Its title is “${shown(title).slice(0, 40)}”`;
   try {
     const { stdout } = await execCommand(
       "/usr/bin/osascript",
