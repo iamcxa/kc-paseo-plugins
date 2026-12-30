@@ -266,7 +266,7 @@ test("only added variables ask again", async () => {
   await apply(["A"]);
   await apply(["A", "B"]);
   assert.equal(prompts().length, 2);
-  assert.match(prompts()[1].args.at(-2), /^load 1 credential into conversation agent-1 of project repo, through team: B from op:\/\/dev\/app\/B\. /);
+  assert.match(prompts()[1].args.at(-2), /^load 1 credential into conversation agent-1 of project “repo”, through “team”: B from “op:\/\/dev\/app\/B”\. /);
   await apply(["B"]);
   assert.equal(prompts().length, 2);
   assert.deepEqual((await open()).env, { KEPT: "1", B: "value-b" });
@@ -352,8 +352,39 @@ test("a title cannot write its own sentence into the Touch ID prompt", async () 
   agent.title = `Docs” of project other, through nobody: ${"x".repeat(80)}`;
   await apply(["A"]);
   const reason = prompts()[0].args.at(-2);
-  assert.equal(reason.match(/[“”]/g).length, 2);
-  assert.ok(reason.endsWith(`Its title is “Docs' of project other, through nobody: ”`), reason);
+  // Project, connection, field and title: the title adds no quote of its own.
+  assert.equal(reason.match(/[“”]/g).length, 8);
+  assert.match(reason, /Its title is “Docs\\u\{201d\} of project other, through nobody: ”$/);
+});
+
+test("connections that differ only in quoting read differently in the Touch ID prompt", async () => {
+  approve = () => "false\n";
+  const reasons = [];
+  for (const serviceAccount of ["Team's vault", 'Team"s vault', "Team\\u{22}s vault"]) {
+    project.serviceAccount = serviceAccount;
+    await apply(["A"]);
+    reasons.push(prompts().at(-1).args.at(-2));
+  }
+  assert.equal(new Set(reasons).size, 3);
+});
+
+// The script needs macOS frameworks, so a synthetic clock and reply stand in for them.
+test("the Touch ID script approves only a success given in time", async () => {
+  await apply(["A"]);
+  const script = prompts()[0].args[3];
+  const ask = (success, repliesAt) => {
+    let now = 0, reply;
+    const date = (at) => ({ at, compare: (other) => Math.sign(at - other.at) });
+    const context = { evaluatePolicyLocalizedReasonReply: (_policy, _reason, done) => { reply = done; }, invalidate: true };
+    const NSDate = { dateWithTimeIntervalSinceNow: (seconds) => date(now + seconds), get date() { return date(now); } };
+    const runUntilDate = ({ at }) => { now = at; if (repliesAt !== undefined && now >= repliesAt) reply(success); };
+    const $ = Object.assign((value) => value, { LAContext: { alloc: { init: context } }, NSDate, NSRunLoop: { currentRunLoop: { runUntilDate } } });
+    return new Function("ObjC", "$", `return ${script}`)({ import() {} }, $)(["reason", "1"]);
+  };
+  assert.equal(ask(true, 0.5), true);
+  assert.equal(ask(false, 0.5), false);
+  assert.equal(ask(true, 1.02), false);
+  assert.equal(ask(true), false);
 });
 
 test("an open that Paseo already gave up on reads nothing", async () => {

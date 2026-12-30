@@ -2,7 +2,7 @@ Map 1Password fields to environment variables and choose which ones each Paseo c
 
 Open **Credentials**, choose the variables you need, then select **Apply and reload**. Paseo names the conversation, the project and each 1Password field, and only **Allow** goes on. On macOS the computer running Paseo then asks for Touch ID, or your login password where Touch ID cannot be used. The prompt names the variables and the conversation, and no answer within two minutes counts as a refusal. Refuse a prompt you did not ask for. Someone has to be at the Mac, even when you apply from a phone. A Linux host has no such prompt: **Allow** in Paseo guards against loading by mistake, and a program on the host that calls the plugin directly can answer it.
 
-After the reload, a line in the conversation names what is loaded. Clear a checkbox and apply again to remove a credential from the reloaded agent. New conversations and subagents start without grants. Grants reset when the plugin reloads.
+After the reload, a line in the conversation names what this plugin loaded; it cannot see what another plugin changes afterwards. Clear a checkbox and apply again to remove a credential from the reloaded agent. New conversations and subagents start without grants. Grants reset when the plugin reloads.
 
 ## Setup
 
