@@ -31,9 +31,9 @@ const paseo = {
 };
 const status = () => rpc["session.env"](scope, { paseo });
 
-async function apply(names, revision) {
+async function apply(names, revision, extra) {
   revision ??= (await status()).revision;
-  const { id } = rpc["session.env.apply"]({ ...scope, names, revision }, { paseo });
+  const { id } = rpc["session.env.apply"]({ ...scope, names, revision, ...extra }, { paseo });
   for (;;) {
     const { result } = rpc["session.env.status"]({ id });
     if (result) return result;
@@ -328,4 +328,25 @@ test("an open that Paseo already gave up on reads nothing", async () => {
   calls.length = 0;
   assert.equal(await open({}, AbortSignal.abort()), undefined);
   assert.equal(calls.length, 0);
+});
+
+test("a macOS host ignores an approval claimed by the caller", async () => {
+  approve = () => "false\n";
+  assert.equal(await apply(["A"], undefined, { confirmed: true }), "cancelled");
+  assert.equal(windows().length, 1);
+  assert.equal((await status()).confirm, null);
+});
+
+test("a Linux host loads only what was confirmed in Paseo, and opens no window", async (t) => {
+  Object.defineProperty(process, "platform", { value: "linux" });
+  t.after(() => Object.defineProperty(process, "platform", { value: "darwin" }));
+  assert.deepEqual((await status()).confirm, { title: "Fix login", serviceAccount: "team", variables: project.variables });
+  assert.equal(await apply(["A"]), "cancelled");
+  assert.deepEqual((await status()).approved, []);
+  assert.equal(await apply(["A"], "older", { confirmed: true }), "changed");
+  assert.equal(await apply(["A"], undefined, { confirmed: true }), "applied");
+  assert.deepEqual((await status()).approved, ["A"]);
+  assert.equal(windows().length, 0);
+  // Removing a credential needs no new confirmation.
+  assert.equal(await apply([]), "applied");
 });

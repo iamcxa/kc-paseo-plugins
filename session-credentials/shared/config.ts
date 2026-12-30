@@ -84,13 +84,15 @@ export const sessionEnv = defineRpc({
     approved: z.array(variableName),
     revision: z.string().nullable(),
     busy: z.boolean(),
+    /** Set on a host that cannot open its own window. Paseo then shows this and asks. */
+    confirm: z.object({ title: z.string(), serviceAccount: z.string(), variables: z.array(variable) }).nullable(),
   }),
 });
 export type SessionCredentials = z.output<typeof sessionEnv.output>;
 
 export const applySessionEnv = defineRpc({
   name: "session.env.apply",
-  input: sessionScope.extend({ names: z.array(variableName), revision: text }),
+  input: sessionScope.extend({ names: z.array(variableName), revision: text, confirmed: z.boolean().optional() }),
   output: job,
 });
 

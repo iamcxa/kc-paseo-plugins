@@ -61,7 +61,8 @@ export function registerSessionCredentials(
     ])).digest("hex");
     const busy = agent.status === "running" || agent.status === "initializing" ||
       Boolean(agent.activeTurn || agent.pendingPermissions?.length);
-    return { handle, agent, project, available, approved, revision, busy };
+    const title = (agent.title || "Untitled").replace(/\s+/g, " ").slice(0, 120);
+    return { handle, agent, title, project, available, approved, revision, busy };
   }
 
   server.addHook("agent.open.before", async ({ request }, { signal }) => {
@@ -115,6 +116,9 @@ export function registerSessionCredentials(
       approved: current?.approved.map(({ name }) => name).sort() ?? [],
       revision: current?.revision ?? null,
       busy: Boolean(current?.busy || applying.has(scope.agentId)),
+      confirm: process.platform === "linux" && current?.project
+        ? { title: current.title, serviceAccount: current.project.serviceAccount, variables: current.available }
+        : null,
     };
   });
 
@@ -134,13 +138,17 @@ export function registerSessionCredentials(
 
       const additions = selected.filter((v) => !current.approved.includes(v));
       if (additions.length && current.project) {
-        if (confirming) return "confirming";
-        if (process.platform !== "darwin") return "unavailable";
-        confirming = true;
-        const title = (current.agent.title || "Untitled").replace(/\s+/g, " ").slice(0, 120);
-        const allowed = await confirmLocalApproval({ title, agentId, root: current.project.root }, current.project.serviceAccount, additions)
-          .finally(() => { confirming = false; });
-        if (!allowed) return "cancelled";
+        // A Linux host has no window to open, so the answer comes from Paseo's own screen.
+        if (process.platform === "linux") {
+          if (!input.confirmed) return "cancelled";
+        } else {
+          if (confirming) return "confirming";
+          if (process.platform !== "darwin") return "unavailable";
+          confirming = true;
+          const allowed = await confirmLocalApproval({ title: current.title, agentId, root: current.project.root }, current.project.serviceAccount, additions)
+            .finally(() => { confirming = false; });
+          if (!allowed) return "cancelled";
+        }
       }
 
       const ready = await session(input, paseo);
