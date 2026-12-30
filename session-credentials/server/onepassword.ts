@@ -2,14 +2,18 @@ import { execCommand } from "@getpaseo/plugin/server";
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import type { TokenStatus, Variable } from "../shared/config";
+import { readTokenFile, writeTokenFile } from "./token-file";
 
 const KEYCHAIN = "/usr/bin/security";
 const ACCOUNT = "op-service-account-token";
-const OP = ["/opt/homebrew/bin/op", "/usr/local/bin/op"].find(existsSync) ?? "op";
+const OP = ["/opt/homebrew/bin/op", "/usr/local/bin/op", "/usr/bin/op"].find(existsSync) ?? "op";
 const limits = { timeout: 30_000, maxBuffer: 4 * 1024 * 1024 };
 
+const supported = () => process.platform === "darwin" || process.platform === "linux";
+
 async function readToken(account: string, signal?: AbortSignal) {
-  if (!account || process.platform !== "darwin") return null;
+  if (!account || !supported()) return null;
+  if (process.platform === "linux") return readTokenFile(account, signal);
   try {
     const { stdout } = await execCommand(KEYCHAIN, [
       "find-generic-password", "-a", ACCOUNT, "-s", account, "-w",
@@ -31,7 +35,7 @@ async function op(token: string, args: string[], signal?: AbortSignal) {
 }
 
 export async function tokenStatus(account: string): Promise<TokenStatus> {
-  if (process.platform !== "darwin") return { state: "unsupported", vaults: [] };
+  if (!supported()) return { state: "unsupported", vaults: [] };
   const token = await readToken(account);
   if (!token) return { state: "missing", vaults: [] };
   if (token.length === 128) return { state: "truncated", vaults: [] };
@@ -48,7 +52,7 @@ async function checkToken(token: string): Promise<TokenStatus> {
 }
 
 export async function storeToken(account: string, raw: string) {
-  if (process.platform !== "darwin") throw new Error("Saving tokens requires a macOS Paseo host.");
+  if (!supported()) throw new Error("Saving tokens requires a macOS or Linux Paseo host.");
   const token = raw.trim();
   if (!token.startsWith("ops_")) throw new Error("Enter a 1Password service account token starting with ops_.");
   if (token.length === 128) throw new Error("This token looks truncated. Copy it again from 1Password.");
@@ -56,6 +60,16 @@ export async function storeToken(account: string, raw: string) {
     throw new Error("The account name and token must each fit on one line.");
   }
 
+  if (process.platform === "linux") {
+    // A token that does not work must not replace one that does.
+    const status = await checkToken(token);
+    if (status.state === "ok") await writeTokenFile(account, token);
+    return status;
+  }
+  return storeInKeychain(account, token);
+}
+
+async function storeInKeychain(account: string, token: string) {
   // Quote for security's line parser. Stdin keeps the token out of the process arguments.
   const quote = (value: string) => `"${value.replace(/["\\]/g, "\\$&")}"`;
   const command = `add-generic-password -U -a ${ACCOUNT} -s ${quote(account)} -w ${quote(token)}\n`;

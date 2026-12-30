@@ -6,11 +6,11 @@ import { useSurface } from "./controls";
 const FRESH_MS = 5 * 60_000;
 
 const tokenErrors = {
-  missing: "No token in Keychain",
+  missing: "No token saved on this host",
   truncated: "The token looks truncated. Replace it.",
   invalid: "Could not connect to 1Password with this token",
   ok: null,
-  unsupported: "Credentials require a macOS Paseo host",
+  unsupported: "Credentials require a macOS or Linux Paseo host",
 };
 export const tokenError = (status?: TokenStatus) => status ? tokenErrors[status.state] : null;
 

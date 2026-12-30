@@ -10,7 +10,7 @@ Open **Settings → Plugins → Session Credentials** to set up a project. Use *
 
 ## Install
 
-Run these commands on the Mac hosting your Paseo daemon. You'll need Paseo 0.21.1 or later, Git (for project and worktree detection) and the [1Password CLI](https://developer.1password.com/docs/cli/get-started/). In Paseo, enable plugins for that host under **Settings → Plugins**. Plugins run with the daemon user's permissions.
+Run these commands on the macOS or Linux computer hosting your Paseo daemon. You'll need Paseo 0.21.1 or later, Git (for project and worktree detection) and the [1Password CLI](https://developer.1password.com/docs/cli/get-started/). In Paseo, enable plugins for that host under **Settings → Plugins**. Plugins run with the daemon user's permissions.
 
 ```sh
 paseo plugin install npm:paseo-session-credentials
@@ -19,7 +19,7 @@ paseo plugin ls session-credentials
 
 You can also paste this prompt into an agent on the same Paseo host:
 
-> On my macOS Paseo host, check that Paseo is 0.21.1 or later and that Git and `op` are available. If Session Credentials is already installed from Git, follow https://github.com/iamcxa/kc-paseo-plugins/tree/main/session-credentials#move-from-a-git-installation with me and do not remove the plugin until its saved settings are backed up. Otherwise install it with `paseo plugin install npm:paseo-session-credentials`. Ask me before enabling plugins if the host switch is off. Run `paseo plugin ls session-credentials` and confirm that it says `running`. Point me to **Settings → Plugins → Session Credentials** so I can enter my 1Password service account token and add mappings myself.
+> On my Paseo host (macOS or Linux), check that Paseo is 0.21.1 or later and that Git and `op` are available. If Session Credentials is already installed from Git, follow https://github.com/iamcxa/kc-paseo-plugins/tree/main/session-credentials#move-from-a-git-installation with me and do not remove the plugin until its saved settings are backed up. Otherwise install it with `paseo plugin install npm:paseo-session-credentials`. Ask me before enabling plugins if the host switch is off. Run `paseo plugin ls session-credentials` and confirm that it says `running`. Point me to **Settings → Plugins → Session Credentials** so I can enter my 1Password service account token and add mappings myself.
 
 ## Move from a Git installation
 

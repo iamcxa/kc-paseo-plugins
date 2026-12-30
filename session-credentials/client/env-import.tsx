@@ -49,7 +49,7 @@ export function EnvImport({ project, onImported, onClose }: {
   if (running) {
     return (
       <Dialog title="Approve in 1Password" onClose={onClose}>
-        <Text style={{ color: colors.foreground, fontSize: 14 }}>1Password is asking you to approve on the Mac that runs Paseo.</Text>
+        <Text style={{ color: colors.foreground, fontSize: 14 }}>1Password is asking you to approve on the computer that runs Paseo.</Text>
         <Note>To stop, cancel the request in 1Password. If you close this and then approve, use Add from 1Password to add the variables.</Note>
       </Dialog>
     );
@@ -115,7 +115,7 @@ export function EnvImport({ project, onImported, onClose }: {
       ))}
       {accountList.isPending ? <Note>Loading your 1Password accounts…</Note> : null}
       {accountList.isError || accountList.data?.accounts.length === 0 ? (
-        <Note danger>No 1Password account found. Turn on the CLI integration in the 1Password app.</Note>
+        <Note danger>No 1Password account on the Paseo host. Import needs the 1Password app there with its CLI integration on. Without it, use Add from 1Password.</Note>
       ) : null}
       <Note>{`New item in ${vault}`}</Note>
       <Field label="Item name" value={title} onChangeText={setTitle} autoCapitalize="sentences" />

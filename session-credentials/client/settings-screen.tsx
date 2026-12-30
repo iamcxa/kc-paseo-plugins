@@ -238,7 +238,7 @@ function Home({ settings }: { settings: Ready }) {
         </SettingsCard>
         {forgotten && !connections.includes(forgotten) ? (
           <Note>
-            {`Removed ${forgotten} from this list. Its token is still in the macOS Keychain. Delete it there, or revoke it in 1Password, to end access.`}
+            {`Removed ${forgotten} from this list. Its token stays saved on the Paseo host. Revoke it in 1Password to end access.`}
           </Note>
         ) : null}
       </SettingsSection> : null}
