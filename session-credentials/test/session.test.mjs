@@ -31,9 +31,24 @@ const paseo = {
 };
 const status = () => rpc["session.env"](scope, { paseo });
 
+// Paseo 0.23 closes a handler's own client when the handler returns.
+async function call(name, input) {
+  let closed = false;
+  const check = () => { if (closed) throw new Error("Daemon client closed"); };
+  const scoped = { agents: { ref: () => ({
+    refresh: async () => { check(); return paseo.agents.ref().refresh(); },
+    reload: async () => { check(); return paseo.agents.ref().reload(); },
+  }) } };
+  try {
+    return await rpc[name](input, { paseo: scoped });
+  } finally {
+    closed = true;
+  }
+}
+
 async function apply(names, revision, extra) {
   revision ??= (await status()).revision;
-  const { id } = rpc["session.env.apply"]({ ...scope, names, revision, ...extra }, { paseo });
+  const { id } = await call("session.env.apply", { ...scope, names, revision, ...extra });
   for (;;) {
     const { result } = rpc["session.env.status"]({ id });
     if (result) return result;
@@ -58,6 +73,7 @@ beforeEach(() => {
   hooks = {};
   rpc = {};
   registerSessionCredentials({
+    paseo,
     addHook: (name, handler) => { hooks[name] = handler; },
     handle: ({ name }, handler) => { rpc[name] = handler; },
   }, async () => project);
@@ -122,7 +138,7 @@ test("a second conversation cannot open another approval window", async () => {
   const other = { agentId: "agent-2", workspaceId: scope.workspaceId };
   const otherPaseo = { agents: { ref: () => ({ refresh: async () => ({ agent: { ...agent, id: other.agentId }, project: null }) }) } };
   const revision = (await rpc["session.env"](other, { paseo: otherPaseo })).revision;
-  const { id } = rpc["session.env.apply"]({ ...other, revision, names: ["B"] }, { paseo: otherPaseo });
+  const { id } = await rpc["session.env.apply"]({ ...other, revision, names: ["B"] }, { paseo: otherPaseo });
   let result = rpc["session.env.status"]({ id }).result;
   while (!result) {
     await new Promise(setImmediate);

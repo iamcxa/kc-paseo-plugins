@@ -122,7 +122,11 @@ export function registerSessionCredentials(
     };
   });
 
-  async function apply(input: z.output<typeof applySessionEnv.input>, paseo: PluginHandlerContext["paseo"]): Promise<ApplyResult> {
+  async function apply(
+    input: z.output<typeof applySessionEnv.input>,
+    paseo: PluginHandlerContext["paseo"],
+    openingWindow: () => PluginHandlerContext["paseo"],
+  ): Promise<ApplyResult> {
     const { agentId, workspaceId } = input;
     if (applying.has(agentId)) return "busy";
     applying.add(agentId);
@@ -145,6 +149,7 @@ export function registerSessionCredentials(
           if (confirming) return "confirming";
           if (process.platform !== "darwin") return "unavailable";
           confirming = true;
+          paseo = openingWindow();
           const allowed = await confirmLocalApproval({ title: current.title, agentId, root: current.project.root }, current.project.serviceAccount, additions)
             .finally(() => { confirming = false; });
           if (!allowed) return "cancelled";
@@ -185,6 +190,15 @@ export function registerSessionCredentials(
   }
 
   const applies = createJobs<ApplyResult>("unknown");
-  server.handle(applySessionEnv, (input, { paseo }) => applies.start(apply(input, paseo).catch(() => "unknown")));
+  // Paseo 0.23 closes a handler's client when the handler returns, so the handler stays until the work
+  // is done. Only the macOS window outlives it, and the plugin's own client finishes after that.
+  server.handle(applySessionEnv, async (input, { paseo }) => {
+    let leave = () => {};
+    const windowOpened = new Promise<void>((resolve) => { leave = resolve; });
+    const own = (server as { paseo?: PluginHandlerContext["paseo"] }).paseo ?? paseo;
+    const work = apply(input, paseo, () => { leave(); return own; }).catch((): ApplyResult => "unknown");
+    await Promise.race([work, windowOpened]);
+    return applies.start(work);
+  });
   server.handle(applyStatus, applies.read);
 }
