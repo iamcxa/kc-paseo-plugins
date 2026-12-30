@@ -7,7 +7,7 @@ const { registerSessionCredentials } = await import("../server/session-credentia
 const AGENT = "agent-1";
 const scope = { agentId: AGENT, workspaceId: "workspace-1" };
 const secrets = { "op://dev/app/A": "value-a", "op://dev/app/B": "value-b" };
-let project, agent, hooks, rpc, approve, reload;
+let project, agent, hooks, rpc, approve, reload, server;
 
 const open = (changes = {}, signal = new AbortController().signal) => hooks["agent.open.before"]({
   request: {
@@ -72,11 +72,12 @@ beforeEach(() => {
   reload = async () => { await open({ reason: "refresh" }); return snapshot(); };
   hooks = {};
   rpc = {};
-  registerSessionCredentials({
+  server = {
     paseo,
     addHook: (name, handler) => { hooks[name] = handler; },
     handle: ({ name }, handler) => { rpc[name] = handler; },
-  }, async () => project);
+  };
+  registerSessionCredentials(server, async () => project);
   answer(({ file, args }) => {
     if (file === "/usr/bin/osascript") return approve();
     if (file === "/usr/bin/security") return "ops_token\n";
@@ -365,4 +366,33 @@ test("a Linux host loads only what was confirmed in Paseo, and opens no window",
   assert.equal(windows().length, 0);
   // Removing a credential needs no new confirmation.
   assert.equal(await apply([]), "applied");
+});
+
+// A plugin request ends after 30 seconds, and approval and reload can each take longer.
+test("the apply request answers before the macOS window closes", async () => {
+  const release = deferred();
+  approve = () => release.promise;
+  const { id } = await call("session.env.apply", { ...scope, names: ["A"], revision: (await status()).revision });
+  assert.equal(rpc["session.env.status"]({ id }).result, null);
+  release.resolve("false\n");
+});
+
+test("the apply request answers before the reload finishes", async () => {
+  const release = deferred();
+  reload = async () => { await release.promise; await open({ reason: "refresh" }); return snapshot(); };
+  // Never resolves if the request stays open for the reload.
+  const { id } = await call("session.env.apply", { ...scope, names: [], revision: (await status()).revision });
+  assert.equal(rpc["session.env.status"]({ id }).result, null);
+  release.resolve();
+});
+
+// Paseo 0.21 and 0.22 give a plugin no client of its own, and leave the handler's client open.
+test("an older Paseo finishes with the handler's client", async () => {
+  delete server.paseo;
+  const { id } = await rpc["session.env.apply"]({ ...scope, names: ["A"], revision: (await status()).revision }, { paseo });
+  for (;;) {
+    const { result } = rpc["session.env.status"]({ id });
+    if (result) return assert.equal(result, "applied");
+    await new Promise(setImmediate);
+  }
 });

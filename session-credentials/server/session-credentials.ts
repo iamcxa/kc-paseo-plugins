@@ -50,8 +50,7 @@ export function registerSessionCredentials(
   let confirming = false;
 
   async function session(scope: SessionScope, paseo: PluginHandlerContext["paseo"]) {
-    const handle = paseo.agents.ref(scope.agentId);
-    const agent = (await handle.refresh())?.agent;
+    const agent = (await paseo.agents.ref(scope.agentId).refresh())?.agent;
     if (!agent || agent.archivedAt || agent.workspaceId !== scope.workspaceId) return null;
     const project = await projectFor(agent.cwd);
     const available = selectable(project);
@@ -62,7 +61,7 @@ export function registerSessionCredentials(
     const busy = agent.status === "running" || agent.status === "initializing" ||
       Boolean(agent.activeTurn || agent.pendingPermissions?.length);
     const title = (agent.title || "Untitled").replace(/\s+/g, " ").slice(0, 120);
-    return { handle, agent, title, project, available, approved, revision, busy };
+    return { agent, title, project, available, approved, revision, busy };
   }
 
   server.addHook("agent.open.before", async ({ request }, { signal }) => {
@@ -125,7 +124,7 @@ export function registerSessionCredentials(
   async function apply(
     input: z.output<typeof applySessionEnv.input>,
     paseo: PluginHandlerContext["paseo"],
-    openingWindow: () => PluginHandlerContext["paseo"],
+    release: () => PluginHandlerContext["paseo"],
   ): Promise<ApplyResult> {
     const { agentId, workspaceId } = input;
     if (applying.has(agentId)) return "busy";
@@ -149,7 +148,7 @@ export function registerSessionCredentials(
           if (confirming) return "confirming";
           if (process.platform !== "darwin") return "unavailable";
           confirming = true;
-          paseo = openingWindow();
+          paseo = release();
           const allowed = await confirmLocalApproval({ title: current.title, agentId, root: current.project.root }, current.project.serviceAccount, additions)
             .finally(() => { confirming = false; });
           if (!allowed) return "cancelled";
@@ -174,7 +173,7 @@ export function registerSessionCredentials(
       const reopen: { opened?: Opened } = {};
       reopens.set(agentId, reopen);
       try {
-        const result = await ready.handle.reload();
+        const result = await release().agents.ref(agentId).reload();
         if (!result || reopens.get(agentId) !== reopen || !reopen.opened) return "pending";
         loaded.set(agentId, reopen.opened);
         return "applied";
@@ -190,14 +189,15 @@ export function registerSessionCredentials(
   }
 
   const applies = createJobs<ApplyResult>("unknown");
-  // Paseo 0.23 closes a handler's client when the handler returns, so the handler stays until the work
-  // is done. Only the macOS window outlives it, and the plugin's own client finishes after that.
+  // A request ends after 30 seconds, and approval and reload can each take longer. Paseo 0.23 also closes
+  // a handler's client when it returns, so the handler stays until one of the two starts, and the
+  // plugin's own client carries on. 0.21 and 0.22 have no such client, and keep the handler's open.
   server.handle(applySessionEnv, async (input, { paseo }) => {
     let leave = () => {};
-    const windowOpened = new Promise<void>((resolve) => { leave = resolve; });
+    const released = new Promise<void>((resolve) => { leave = resolve; });
     const own = (server as { paseo?: PluginHandlerContext["paseo"] }).paseo ?? paseo;
     const work = apply(input, paseo, () => { leave(); return own; }).catch((): ApplyResult => "unknown");
-    await Promise.race([work, windowOpened]);
+    await Promise.race([work, released]);
     return applies.start(work);
   });
   server.handle(applyStatus, applies.read);
