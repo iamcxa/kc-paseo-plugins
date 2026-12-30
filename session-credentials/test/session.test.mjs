@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { beforeEach, test } from "node:test";
 import { answer, calls } from "./fakes.mjs";
 
@@ -356,13 +359,27 @@ test("a macOS host ignores an approval claimed by the caller", async () => {
 
 test("a Linux host loads only what was confirmed in Paseo, and opens no window", async (t) => {
   Object.defineProperty(process, "platform", { value: "linux" });
-  t.after(() => Object.defineProperty(process, "platform", { value: "darwin" }));
+  // A synthetic token, so the test never reads one saved on the machine that runs it.
+  const config = await mkdtemp(join(tmpdir(), "session-credentials-"));
+  const saved = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = config;
+  t.after(async () => {
+    Object.defineProperty(process, "platform", { value: "darwin" });
+    if (saved === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = saved;
+    await rm(config, { recursive: true, force: true });
+  });
+  await mkdir(join(config, "session-credentials", "tokens"), { recursive: true });
+  await writeFile(join(config, "session-credentials", "tokens", "sa-team"), "ops_synthetic", { mode: 0o600 });
   assert.deepEqual((await status()).confirm, { title: "Fix login", serviceAccount: "team", variables: project.variables });
   assert.equal(await apply(["A"]), "cancelled");
   assert.deepEqual((await status()).approved, []);
   assert.equal(await apply(["A"], "older", { confirmed: true }), "changed");
   assert.equal(await apply(["A"], undefined, { confirmed: true }), "applied");
   assert.deepEqual((await status()).approved, ["A"]);
+  assert.deepEqual((await open()).env, { KEPT: "1", A: "value-a" });
+  assert.deepEqual((await status()).failed, []);
+  assert.ok(calls.some(({ env }) => env?.OP_SERVICE_ACCOUNT_TOKEN === "ops_synthetic"));
   assert.equal(windows().length, 0);
   // Removing a credential needs no new confirmation.
   assert.equal(await apply([]), "applied");

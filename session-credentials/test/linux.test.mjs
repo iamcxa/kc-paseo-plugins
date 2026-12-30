@@ -46,3 +46,30 @@ test("a connection name cannot leave the token directory", async () => {
   assert.deepEqual(await readdir(config), ["session-credentials"]);
   assert.ok((await readdir(directory, { withFileTypes: true })).every((entry) => entry.isFile()));
 });
+
+test("saving a connection leaves every other connection's token", async () => {
+  answer(working);
+  const other = `team.${process.pid}.tmp`;
+  await storeToken(other, "ops_other");
+  await storeToken("team", "ops_saved");
+  assert.equal(await read(other), "ops_other");
+});
+
+// The XDG specification says to ignore a relative value, which would put the token under the working directory.
+test("a relative XDG_CONFIG_HOME is ignored", async (t) => {
+  const cwd = process.cwd(), home = process.env.HOME;
+  const elsewhere = await mkdtemp(join(tmpdir(), "session-credentials-"));
+  process.chdir(elsewhere);
+  process.env.HOME = join(elsewhere, "home");
+  process.env.XDG_CONFIG_HOME = "relative";
+  t.after(async () => {
+    process.chdir(cwd);
+    process.env.HOME = home;
+    process.env.XDG_CONFIG_HOME = config;
+    await rm(elsewhere, { recursive: true, force: true });
+  });
+  answer(working);
+  await storeToken("team", "ops_saved");
+  assert.deepEqual(await readdir(elsewhere), ["home"]);
+  assert.equal(await mode(join(elsewhere, "home", ".config", "session-credentials", "tokens", "sa-team")), 0o600);
+});
