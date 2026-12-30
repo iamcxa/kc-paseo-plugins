@@ -1,6 +1,7 @@
 import { execCommand } from "@getpaseo/plugin/server";
 import { basename } from "node:path";
 import type { Variable } from "../shared/config";
+import { visible } from "../shared/names";
 
 const APPROVAL_SECONDS = 120;
 // assets/icon.png at 128 px. A compiled plugin cannot find its own files.
@@ -65,12 +66,6 @@ const script = `function run([payload]) {
   app.performSelectorWithObjectAfterDelayInModes("abortModal", null, seconds, $(["NSModalPanelRunLoopMode"]));
   return alert.runModal === $.NSAlertFirstButtonReturn;
 }`;
-
-/** Shows control and bidirectional characters as codes, so a name cannot rearrange the window's text. */
-function visible(value: string) {
-  return value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
-    (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`);
-}
 
 export async function confirmLocalApproval(
   { title, agentId, root }: { title: string; agentId: string; root: string },

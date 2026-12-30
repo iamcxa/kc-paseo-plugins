@@ -4,7 +4,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { type PluginComposerPillItemProps, type PluginPopoverProps, useRpc } from "@getpaseo/plugin/client";
 import { ComposerPill, Icon, ScrollView } from "@getpaseo/plugin/client/ui";
 import { applySessionEnv, applyStatus, sessionEnv, type ApplyResult, type SessionCredentials, type SessionScope } from "../shared/config";
-import { basename, shortPath } from "../shared/names";
+import { basename, shortPath, visible } from "../shared/names";
 import { useJob } from "./queries";
 import { requestProject } from "./requested-project";
 
@@ -34,16 +34,80 @@ function useSessionQuery(hostId: string, scope: SessionScope) {
   };
 }
 
-function CredentialSelection({ state, theme, applying, notice, apply, mappingsAction }: {
+function Confirmation({ state, additions, agentId, theme, allow, refuse }: {
   state: SessionCredentials;
+  additions: string[];
+  agentId: string;
+  theme: Theme;
+  allow(): void;
+  refuse(): void;
+}) {
+  const { confirm, root, busy } = state;
+  const { accent, accentForeground, foreground, foregroundMuted, surface1, surface2 } = theme.colors;
+  const small = { color: foregroundMuted, fontSize: theme.fontSize?.sm ?? 12 };
+  const value = [styles.buttonLabel, { color: foreground, fontSize: theme.fontSize?.base ?? 14 }];
+  if (!confirm || !root) return null;
+  return (
+    <>
+      <Text accessibilityRole="header" style={value}>
+        {`Load ${additions.length === 1 ? "1 credential" : `${additions.length} credentials`} into this conversation?`}
+      </Text>
+      <Text style={small}>The agent restarts. It and the commands it runs can then use the values.</Text>
+      <ScrollView style={{ maxHeight: 320, minHeight: 0, flexShrink: 1, backgroundColor: surface1, borderRadius: 8 }}>
+        <View style={styles.details}>
+          <View>
+            <Text style={small}>Conversation</Text>
+            <Text style={value}>{visible(confirm.title)}</Text>
+            <Text style={small}>{`ID ${agentId.slice(0, 8)}`}</Text>
+          </View>
+          <View>
+            <Text style={small}>Project</Text>
+            <Text style={value}>{visible(basename(root))}</Text>
+            <Text style={small}>{visible(shortPath(root))}</Text>
+          </View>
+          <View>
+            <Text style={small}>{`From 1Password, through ${visible(confirm.serviceAccount)}`}</Text>
+            {confirm.variables.filter(({ name }) => additions.includes(name)).map(({ name, ref }) => (
+              <View key={name} style={styles.addition}>
+                <Text style={value}>{name}</Text>
+                <Text style={small}>{visible(ref)}</Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      </ScrollView>
+      <View style={[styles.line, styles.answers]}>
+        <Pressable accessibilityRole="button" onPress={refuse} style={[styles.button, { backgroundColor: surface2 }]}>
+          <Text style={[small, styles.buttonLabel, { color: foreground }]}>Don’t Allow</Text>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: busy }}
+          disabled={busy}
+          onPress={allow}
+          style={[styles.button, { backgroundColor: busy ? surface2 : accent }]}
+        >
+          <Text style={[small, styles.buttonLabel, !busy && { color: accentForeground }]}>Allow</Text>
+        </Pressable>
+      </View>
+    </>
+  );
+}
+
+function CredentialSelection({ state, agentId, theme, applying, notice, apply, header, mappingsAction }: {
+  state: SessionCredentials;
+  agentId: string;
+  header?: ReactNode;
   theme: Theme;
   applying: boolean;
   notice: string;
   mappingsAction?: ReactNode;
-  apply(names: string[], revision: string): void;
+  apply(names: string[], revision: string, confirmed?: boolean): void;
 }) {
   const { approved, available, busy, failed, names, revision, root } = state;
   const [picked, setPicked] = useState(approved);
+  const [asking, setAsking] = useState(false);
+  const additions = picked.filter((name) => !approved.includes(name));
   const loaded = names ?? [];
   const rows = [...new Set([...available, ...loaded])].sort();
   const changed = !sameNames(picked, approved) || !sameNames(approved, loaded);
@@ -58,12 +122,13 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
   else if (!sameNames(picked, approved)) status = "Changes apply after reload";
   else if (failed.length) status = "1Password did not return every field";
   else if (changed) status = "Changes apply after reload";
-  if (applying) status = picked.every((name) => approved.includes(name)) ? "Applying…" : "Approve in the Session Credentials window on the Paseo host";
+  if (applying) status = state.confirm || !additions.length ? "Applying…" : "Approve in the Session Credentials window on the Paseo host";
   if (notice) status = notice;
 
   if (revision === null || (rows.length === 0 && !reloadWithoutCredentials)) {
     return (
       <>
+        {header}
         <View style={[mappingsAction ? [styles.line, styles.compactEmpty] : styles.empty, { backgroundColor: surface1 }]}>
           <Text style={[mappingsAction ? styles.grow : null, { color: foreground, fontSize: theme.fontSize?.base ?? 14 }]}>
             {root ? `No variables for ${basename(root)}` : mappingsAction ? "No Git project here" : "This conversation is not in a Git project."}
@@ -83,7 +148,7 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
       accessibilityRole="button"
       accessibilityState={{ disabled: !canApply, busy: applying }}
       disabled={!canApply}
-      onPress={() => apply(picked, revision)}
+      onPress={() => state.confirm && additions.length ? setAsking(true) : apply(picked, revision)}
       style={[styles.button, reloadWithoutCredentials && styles.recoveryButton, { backgroundColor: canApply ? accent : surface2 }]}
     >
       <Text style={[muted, styles.buttonLabel, canApply && { color: accentForeground }]}>
@@ -92,8 +157,22 @@ function CredentialSelection({ state, theme, applying, notice, apply, mappingsAc
     </Pressable>
   );
 
+  if (asking) {
+    return (
+      <Confirmation
+        state={state}
+        additions={additions}
+        agentId={agentId}
+        theme={theme}
+        refuse={() => setAsking(false)}
+        allow={() => { setAsking(false); apply(picked, revision, true); }}
+      />
+    );
+  }
+
   return (
     <>
+      {header}
       {rows.length > 0 && <ScrollView style={{ maxHeight: 246, minHeight: 0, flexShrink: 1, backgroundColor: surface1, borderRadius: 8 }}>
         {rows.map((name, index) => {
           const checked = picked.includes(name);
@@ -174,17 +253,19 @@ function CredentialsPopover({ agentId, workspaceId, host, layout, theme, close, 
     </Pressable>
   );
 
+  // The compact sheet supplies the title. Its settings link sits with the session state.
+  const header = layout.compact ? null : (
+    <View style={styles.line}>
+      <Text accessibilityRole="header" style={[styles.grow, styles.buttonLabel, { color: foreground, fontSize: theme.fontSize?.base ?? 14 }]}>
+        Session credentials
+      </Text>
+      {mappingsAction}
+    </View>
+  );
+
   return (
     <View testID="session-credentials" style={[styles.panel, { width: layout.compact ? "100%" : 368 }]}>
-      {/* The compact sheet supplies the title. Its settings link sits with the session state. */}
-      {!layout.compact && (
-        <View style={styles.line}>
-          <Text accessibilityRole="header" style={[styles.grow, styles.buttonLabel, { color: foreground, fontSize: theme.fontSize?.base ?? 14 }]}>
-            Session credentials
-          </Text>
-          {mappingsAction}
-        </View>
-      )}
+      {!state || query.isError || query.isPending ? header : null}
       {query.isError || query.isPending ? (
         <>
           <Text accessibilityLiveRegion="polite" style={{ color: foregroundMuted }}>
@@ -196,11 +277,13 @@ function CredentialsPopover({ agentId, workspaceId, host, layout, theme, close, 
         <CredentialSelection
           key={state.revision}
           state={state}
+          agentId={agentId}
+          header={header}
           theme={theme}
           applying={job.running}
           notice={notice}
           mappingsAction={layout.compact ? mappingsAction : undefined}
-          apply={(names, revision) => job.start({ ...scope, names, revision })}
+          apply={(names, revision, confirmed) => job.start({ ...scope, names, revision, confirmed })}
         />
       )}
     </View>
@@ -244,6 +327,9 @@ const styles = StyleSheet.create({
   footerActions: { justifyContent: "space-between", flexWrap: "wrap" },
   recoveryButton: { marginLeft: "auto" },
   buttonLabel: { fontWeight: "600" },
+  details: { padding: 10, gap: 10 },
+  addition: { marginTop: 4 },
+  answers: { justifyContent: "flex-end" },
   row: { minHeight: 44, padding: 10, flexDirection: "row", alignItems: "center", gap: 9 },
   checkbox: { width: 17, height: 17, alignItems: "center", justifyContent: "center", borderWidth: 1, borderRadius: 4 },
   name: { flex: 1, minWidth: 0, fontWeight: "500" },
