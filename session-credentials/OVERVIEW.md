@@ -1,6 +1,8 @@
 Map 1Password fields to environment variables and choose which ones each Paseo conversation loads.
 
-Open **Credentials**, choose the variables you need, then select **Apply and reload**. On macOS, a Session Credentials window on the computer running Paseo names the conversation, the project and each 1Password field. Only **Allow** loads them; no answer within two minutes counts as a refusal. A Linux host has no such window, so Paseo shows the same details and asks you there. That confirmation guards against loading by mistake; a program on the host that calls the plugin directly can answer it. Clear a checkbox and apply again to remove a credential from the reloaded agent. New conversations and subagents start without grants. Grants reset when the plugin reloads.
+Open **Credentials**, choose the variables you need, then select **Apply and reload**. Paseo names the conversation, the project and each 1Password field, and only **Allow** goes on. On macOS the computer running Paseo then asks for Touch ID, or your login password where Touch ID cannot be used. The prompt names the variables and the conversation, and no answer within two minutes counts as a refusal. Refuse a prompt you did not ask for. Someone has to be at the Mac, even when you apply from a phone. A Linux host has no such prompt: **Allow** in Paseo guards against loading by mistake, and a program on the host that calls the plugin directly can answer it.
+
+After the reload, a line in the conversation names what is loaded. Clear a checkbox and apply again to remove a credential from the reloaded agent. New conversations and subagents start without grants. Grants reset when the plugin reloads.
 
 ## Setup
 
@@ -19,4 +21,4 @@ The conversation approves what this plugin adds to the agent environment. The se
 
 Subagents that run inside the same agent process, such as those Claude Code starts, can use the credentials loaded in that conversation. A separate agent created through Paseo starts without them and needs its own selection and approval.
 
-The approval controls what a conversation is given. It is not a barrier against an agent that goes looking: any program running as your user, including an agent's shell, can read the service account token from the Keychain or the token file. Give each service account read access to one low-risk vault.
+The approval controls what a conversation is given. It is not a barrier against an agent that goes looking: any program running as your user, including an agent's shell, can read the service account token from the Keychain or the token file. Touch ID stops a program from approving through this plugin; it does not protect the saved token. Give each service account read access to one low-risk vault.

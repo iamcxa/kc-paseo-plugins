@@ -6,7 +6,7 @@ Map 1Password fields to environment variables and choose which ones each Paseo c
 
 Open **Settings → Plugins → Session Credentials** to set up a project. Use **Credentials** in a conversation to choose what to load. See [the plugin overview](OVERVIEW.md) for requirements and data access.
 
-![Quick start. Add fields from 1Password in Settings, select what the conversation needs, then approve on your Mac.](assets/quick-start.png)
+![Quick start. Add fields from 1Password in Settings, select what the conversation needs, then allow it in Paseo and, on a Mac, confirm with Touch ID.](assets/quick-start.png)
 
 ## Install
 

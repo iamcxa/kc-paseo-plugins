@@ -10,7 +10,7 @@ const { registerSessionCredentials } = await import("../server/session-credentia
 const AGENT = "agent-1";
 const scope = { agentId: AGENT, workspaceId: "workspace-1" };
 const secrets = { "op://dev/app/A": "value-a", "op://dev/app/B": "value-b" };
-let project, agent, hooks, rpc, approve, reload, server, lookup;
+let project, agent, hooks, rpc, approve, reload, server, lookup, lines, append;
 
 const open = (changes = {}, signal = new AbortController().signal) => hooks["agent.open.before"]({
   request: {
@@ -29,6 +29,7 @@ const paseo = {
     ref: () => ({
       refresh: async () => snapshot(),
       reload: () => reload(),
+      timeline: { append: (item) => append(item) },
     }),
   },
 };
@@ -41,6 +42,7 @@ async function call(name, input) {
   const scoped = { agents: { ref: () => ({
     refresh: async () => { check(); return paseo.agents.ref().refresh(); },
     reload: async () => { check(); return paseo.agents.ref().reload(); },
+    timeline: { append: async (item) => { check(); return paseo.agents.ref().timeline.append(item); } },
   }) } };
   try {
     return await rpc[name](input, { paseo: scoped });
@@ -51,7 +53,8 @@ async function call(name, input) {
 
 async function apply(names, revision, extra) {
   revision ??= (await status()).revision;
-  const { id } = await call("session.env.apply", { ...scope, names, revision, ...extra });
+  // Paseo's screen sends confirmed after Allow.
+  const { id } = await call("session.env.apply", { ...scope, names, revision, confirmed: true, ...extra });
   for (;;) {
     const { result } = rpc["session.env.status"]({ id });
     if (result) return result;
@@ -59,7 +62,7 @@ async function apply(names, revision, extra) {
   }
 }
 
-const windows = () => calls.filter(({ file }) => file === "/usr/bin/osascript");
+const prompts = () => calls.filter(({ file }) => file === "/usr/bin/osascript");
 
 beforeEach(() => {
   project = {
@@ -73,6 +76,8 @@ beforeEach(() => {
     currentModeId: null, availableModes: [], pendingPermissions: [], persistence: null, labels: {}, archivedAt: null };
   approve = () => "true\n";
   reload = async () => { await open({ reason: "refresh" }); return snapshot(); };
+  lines = [];
+  append = async (item) => { lines.push(item); return { seq: lines.length, epoch: "e" }; };
   hooks = {};
   rpc = {};
   server = {
@@ -108,7 +113,7 @@ test("archived and foreign conversations cannot request values", async () => {
     Object.assign(agent, change);
     assert.equal(await apply(["A"], "old"), "unavailable");
     assert.deepEqual((await status()).available, []);
-    assert.equal(windows().length, 0);
+    assert.equal(prompts().length, 0);
     assert.deepEqual((await open()).env, { KEPT: "1" });
     agent.archivedAt = null;
     agent.workspaceId = scope.workspaceId;
@@ -120,21 +125,21 @@ test("reserved and duplicated names cannot be selected", async () => {
   assert.deepEqual((await status()).available, ["B"]);
   assert.equal(await apply(["A"]), "changed");
   assert.equal(await apply(["OP_SERVICE_ACCOUNT_TOKEN"]), "changed");
-  assert.equal(windows().length, 0);
+  assert.equal(prompts().length, 0);
 });
 
-test("a second apply while approval is open is busy", async () => {
+test("a second apply while the prompt is open is busy", async () => {
   const entered = deferred(), release = deferred();
   approve = () => { entered.resolve(); return release.promise; };
   const first = apply(["A"]);
   await entered.promise;
   assert.equal(await apply(["A"]), "busy");
-  assert.equal(windows().length, 1);
+  assert.equal(prompts().length, 1);
   release.resolve("true\n");
   assert.equal(await first, "applied");
 });
 
-test("a second conversation cannot open another approval window", async () => {
+test("a second conversation cannot open another Touch ID prompt", async () => {
   const entered = deferred(), release = deferred();
   let approvals = 0;
   approve = () => { approvals++; entered.resolve(); return approvals === 1 ? release.promise : "false\n"; };
@@ -143,14 +148,14 @@ test("a second conversation cannot open another approval window", async () => {
   const other = { agentId: "agent-2", workspaceId: scope.workspaceId };
   const otherPaseo = { agents: { ref: () => ({ refresh: async () => ({ agent: { ...agent, id: other.agentId }, project: null }) }) } };
   const revision = (await rpc["session.env"](other, { paseo: otherPaseo })).revision;
-  const { id } = await rpc["session.env.apply"]({ ...other, revision, names: ["B"] }, { paseo: otherPaseo });
+  const { id } = await rpc["session.env.apply"]({ ...other, revision, names: ["B"], confirmed: true }, { paseo: otherPaseo });
   let result = rpc["session.env.status"]({ id }).result;
   while (!result) {
     await new Promise(setImmediate);
     result = rpc["session.env.status"]({ id }).result;
   }
   assert.equal(result, "confirming");
-  assert.equal(windows().length, 1);
+  assert.equal(prompts().length, 1);
   release.resolve("true\n");
   assert.equal(await first, "applied");
 });
@@ -260,11 +265,10 @@ test("anything but Allow loads nothing", async () => {
 test("only added variables ask again", async () => {
   await apply(["A"]);
   await apply(["A", "B"]);
-  assert.equal(windows().length, 2);
-  const { rows } = JSON.parse(windows()[1].args.at(-1));
-  assert.deepEqual(rows.at(-1).lines.map(({ value }) => value), ["B"]);
+  assert.equal(prompts().length, 2);
+  assert.match(prompts()[1].args.at(-2), /^load 1 credential \(B\) into /);
   await apply(["B"]);
-  assert.equal(windows().length, 2);
+  assert.equal(prompts().length, 2);
   assert.deepEqual((await open()).env, { KEPT: "1", B: "value-b" });
 });
 
@@ -295,19 +299,19 @@ test("a selection made before the settings changed is refused", async () => {
   const { revision } = await status();
   project = { ...project, variables: [{ name: "A", ref: "op://dev/app/B" }] };
   assert.equal(await apply(["A"], revision), "changed");
-  assert.equal(windows().length, 0);
+  assert.equal(prompts().length, 0);
 });
 
 test("an unknown credential cannot be approved", async () => {
   assert.equal(await apply(["A", "UNKNOWN"]), "changed");
-  assert.equal(windows().length, 0);
+  assert.equal(prompts().length, 0);
   assert.deepEqual((await open()).env, { KEPT: "1" });
 });
 
 test("a busy conversation cannot request credentials", async () => {
   agent.status = "running";
   assert.equal(await apply(["A"]), "busy");
-  assert.equal(windows().length, 0);
+  assert.equal(prompts().length, 0);
 });
 
 test("closing a conversation clears its loaded status", async () => {
@@ -317,7 +321,7 @@ test("closing a conversation clears its loaded status", async () => {
   assert.equal((await status()).names, null);
 });
 
-test("settings that change while the window is open are refused", async () => {
+test("settings that change while the prompt is open are refused", async () => {
   approve = () => {
     project = { ...project, variables: [{ name: "A", ref: "op://dev/app/B" }] };
     return "true\n";
@@ -335,12 +339,12 @@ test("a value 1Password cannot return is named, and the conversation still opens
   assert.deepEqual((await status()).failed, ["GONE"]);
 });
 
-test("the window shows hidden characters, and its script parses", async () => {
+test("the Touch ID prompt shows hidden characters, and its script parses", async () => {
   project.root = "/repo\u202e";
   await apply(["A"]);
-  const [{ args }] = windows();
-  assert.match(args.at(-1), /\\\\u\{202e\}/);
-  assert.doesNotMatch(args.at(-1), /\u202e/);
+  const [{ args }] = prompts();
+  assert.match(args.at(-2), /\\u\{202e\}/);
+  assert.doesNotMatch(args.at(-2), /\u202e/);
   assert.equal(typeof new Function(`return ${args[3]}`)(), "function");
 });
 
@@ -351,14 +355,47 @@ test("an open that Paseo already gave up on reads nothing", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("a macOS host ignores an approval claimed by the caller", async () => {
+test("on macOS a claimed Allow is not enough without Touch ID", async () => {
   approve = () => "false\n";
-  assert.equal(await apply(["A"], undefined, { confirmed: true }), "cancelled");
-  assert.equal(windows().length, 1);
-  assert.equal((await status()).confirm, null);
+  assert.equal(await apply(["A"]), "cancelled");
+  assert.equal(prompts().length, 1);
+  assert.equal(calls.filter(({ file }) => file !== "/usr/bin/osascript").length, 0);
+  assert.equal(lines.length, 0);
+  assert.equal((await status()).confirm.touchId, true);
 });
 
-test("a Linux host loads only what was confirmed in Paseo, and opens no window", async (t) => {
+test("without Allow in Paseo, macOS asks for no Touch ID", async () => {
+  assert.equal(await apply(["A"], undefined, { confirmed: false }), "cancelled");
+  assert.equal(prompts().length, 0);
+});
+
+test("each reload that applies leaves one line naming what is loaded", async () => {
+  await apply(["B", "A"]);
+  await apply([]);
+  assert.deepEqual(lines.map(({ type, kind, version, data }) => ({ type, kind, version, data })), [
+    { type: "plugin", kind: "credentials", version: 1, data: { names: ["A", "B"], failed: [] } },
+    { type: "plugin", kind: "credentials", version: 1, data: { names: [], failed: [] } },
+  ]);
+  assert.notEqual(lines[0].id, lines[1].id);
+});
+
+test("a pending reload leaves no line", async () => {
+  reload = async () => null;
+  assert.equal(await apply(["A"]), "pending");
+  assert.equal(lines.length, 0);
+});
+
+test("a line that cannot be written does not change the result", async () => {
+  append = async () => { throw new Error("unknown request"); };
+  assert.equal(await apply(["A"]), "applied");
+  assert.deepEqual((await status()).names, ["A"]);
+});
+
+test("the agent is told not to approve itself", async () => {
+  assert.match((await open()).appendSystemPrompt.join(), /Never select, allow or apply credentials yourself/);
+});
+
+test("a Linux host loads only what was confirmed in Paseo, and asks for no Touch ID", async (t) => {
   Object.defineProperty(process, "platform", { value: "linux" });
   // A synthetic token, so the test never reads one saved on the machine that runs it.
   const config = await mkdtemp(join(tmpdir(), "session-credentials-"));
@@ -372,8 +409,8 @@ test("a Linux host loads only what was confirmed in Paseo, and opens no window",
   });
   await mkdir(join(config, "session-credentials", "tokens"), { recursive: true });
   await writeFile(join(config, "session-credentials", "tokens", "sa-team"), "ops_synthetic", { mode: 0o600 });
-  assert.deepEqual((await status()).confirm, { title: "Fix login", serviceAccount: "team", variables: project.variables });
-  assert.equal(await apply(["A"]), "cancelled");
+  assert.deepEqual((await status()).confirm, { title: "Fix login", serviceAccount: "team", variables: project.variables, touchId: false });
+  assert.equal(await apply(["A"], undefined, { confirmed: false }), "cancelled");
   assert.deepEqual((await status()).approved, []);
   assert.equal(await apply(["A"], "older", { confirmed: true }), "changed");
   assert.equal(await apply(["A"], undefined, { confirmed: true }), "applied");
@@ -381,16 +418,16 @@ test("a Linux host loads only what was confirmed in Paseo, and opens no window",
   assert.deepEqual((await open()).env, { KEPT: "1", A: "value-a" });
   assert.deepEqual((await status()).failed, []);
   assert.ok(calls.some(({ env }) => env?.OP_SERVICE_ACCOUNT_TOKEN === "ops_synthetic"));
-  assert.equal(windows().length, 0);
+  assert.equal(prompts().length, 0);
   // Removing a credential needs no new confirmation.
   assert.equal(await apply([]), "applied");
 });
 
 // A plugin request ends after 30 seconds, and approval and reload can each take longer.
-test("the apply request answers before the macOS window closes", async () => {
+test("the apply request answers before Touch ID is answered", async () => {
   const release = deferred();
   approve = () => release.promise;
-  const { id } = await call("session.env.apply", { ...scope, names: ["A"], revision: (await status()).revision });
+  const { id } = await call("session.env.apply", { ...scope, names: ["A"], confirmed: true, revision: (await status()).revision });
   assert.equal(rpc["session.env.status"]({ id }).result, null);
   release.resolve("false\n");
 });
@@ -409,9 +446,9 @@ test("the apply request answers before the project lookup finishes", async () =>
   const { revision } = await status();
   const release = deferred();
   lookup = async () => { await release.promise; return project; };
-  const { id } = await call("session.env.apply", { ...scope, names: ["A"], revision });
+  const { id } = await call("session.env.apply", { ...scope, names: ["A"], revision, confirmed: true });
   assert.equal(rpc["session.env.status"]({ id }).result, null);
-  assert.equal(windows().length, 0);
+  assert.equal(prompts().length, 0);
   release.resolve();
   for (;;) {
     const { result } = rpc["session.env.status"]({ id });
@@ -423,7 +460,7 @@ test("the apply request answers before the project lookup finishes", async () =>
 // Paseo 0.21 and 0.22 give a plugin no client of its own, and leave the handler's client open.
 test("an older Paseo finishes with the handler's client", async () => {
   delete server.paseo;
-  const { id } = await rpc["session.env.apply"]({ ...scope, names: ["A"], revision: (await status()).revision }, { paseo });
+  const { id } = await rpc["session.env.apply"]({ ...scope, names: ["A"], confirmed: true, revision: (await status()).revision }, { paseo });
   for (;;) {
     const { result } = rpc["session.env.status"]({ id });
     if (result) return assert.equal(result, "applied");

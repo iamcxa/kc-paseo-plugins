@@ -39,7 +39,7 @@ export function finder(shown: readonly Variable[], { name, ref }: Variable) {
 export const basename = (path: string) => path.split("/").filter(Boolean).pop() ?? path;
 export const shortPath = (path: string) => path.replace(/^\/(?:Users|home)\/[^/]+(?=\/|$)/, "~");
 
-/** Shows control and bidirectional characters as codes, so a name cannot rearrange the window's text. */
+/** Shows control and bidirectional characters as codes, so a name cannot rearrange the text around it. */
 export function visible(value: string) {
   return value.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu,
     (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16)}}`);

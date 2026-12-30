@@ -1,5 +1,5 @@
 // Import this first, then load server modules with `await import()`. A static import would skip the fakes.
-// Commands reach `respond`, never the real op, Keychain or approval window.
+// Commands reach `respond`, never the real op, Keychain or Touch ID.
 import { registerHooks } from "node:module";
 
 export const calls = [];

@@ -122,7 +122,7 @@ function CredentialSelection({ state, agentId, theme, applying, notice, apply, h
   else if (!sameNames(picked, approved)) status = "Changes apply after reload";
   else if (failed.length) status = "1Password did not return every field";
   else if (changed) status = "Changes apply after reload";
-  if (applying) status = state.confirm || !additions.length ? "Applying…" : "Approve in the Session Credentials window on the Paseo host";
+  if (applying) status = state.confirm?.touchId && additions.length ? "Confirm with Touch ID on the Mac that runs Paseo" : "Applying…";
   if (notice) status = notice;
 
   if (revision === null || (rows.length === 0 && !reloadWithoutCredentials)) {
