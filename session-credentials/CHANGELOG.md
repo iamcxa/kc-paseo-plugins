@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0](https://github.com/iamcxa/kc-paseo-plugins/compare/session-credentials-v0.2.0...session-credentials-v0.3.0) (2026-12-30)
+
+
+### Features
+
+* **session-credentials:** support Linux, confirm with Touch ID on macOS and mark loads in the chat ([#96](https://github.com/iamcxa/kc-paseo-plugins/issues/96)) ([0538b33](https://github.com/iamcxa/kc-paseo-plugins/commit/0538b330e6e1f28d78860148cffe3bd6cf798867))
+
+
+### Bug Fixes
+
+* **session-credentials:** apply credentials on Paseo 0.23 ([0538b33](https://github.com/iamcxa/kc-paseo-plugins/commit/0538b330e6e1f28d78860148cffe3bd6cf798867))
+
 ## [0.2.0](https://github.com/iamcxa/kc-paseo-plugins/compare/session-credentials-v0.1.0...session-credentials-v0.2.0) (2026-12-24)
 
 
