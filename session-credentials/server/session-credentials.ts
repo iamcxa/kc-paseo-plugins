@@ -49,9 +49,10 @@ export function registerSessionCredentials(
   const reopens = new Map<string, { opened?: Opened }>();
   let confirming = false;
 
-  async function session(scope: SessionScope, paseo: PluginHandlerContext["paseo"]) {
+  async function session(scope: SessionScope, paseo: PluginHandlerContext["paseo"], found?: () => void) {
     const agent = (await paseo.agents.ref(scope.agentId).refresh())?.agent;
     if (!agent || agent.archivedAt || agent.workspaceId !== scope.workspaceId) return null;
+    found?.();
     const project = await projectFor(agent.cwd);
     const available = selectable(project);
     const approved = approvedVariables(grants.get(agent.id), scope.workspaceId, project, available);
@@ -130,7 +131,9 @@ export function registerSessionCredentials(
     if (applying.has(agentId)) return "busy";
     applying.add(agentId);
     try {
-      const current = await session(input, paseo);
+      // The caller's client reads the conversation, which checks what the caller may see. The rest can take
+      // longer than a request, so the request ends here.
+      const current = await session(input, paseo, () => { paseo = release(); });
       if (!current) return "unavailable";
       if (current.busy) return "busy";
       if (current.revision !== input.revision) return "changed";
@@ -148,7 +151,6 @@ export function registerSessionCredentials(
           if (confirming) return "confirming";
           if (process.platform !== "darwin") return "unavailable";
           confirming = true;
-          paseo = release();
           const allowed = await confirmLocalApproval({ title: current.title, agentId, root: current.project.root }, current.project.serviceAccount, additions)
             .finally(() => { confirming = false; });
           if (!allowed) return "cancelled";
@@ -173,7 +175,7 @@ export function registerSessionCredentials(
       const reopen: { opened?: Opened } = {};
       reopens.set(agentId, reopen);
       try {
-        const result = await release().agents.ref(agentId).reload();
+        const result = await paseo.agents.ref(agentId).reload();
         if (!result || reopens.get(agentId) !== reopen || !reopen.opened) return "pending";
         loaded.set(agentId, reopen.opened);
         return "applied";
@@ -189,9 +191,9 @@ export function registerSessionCredentials(
   }
 
   const applies = createJobs<ApplyResult>("unknown");
-  // A request ends after 30 seconds, and approval and reload can each take longer. Paseo 0.23 also closes
-  // a handler's client when it returns, so the handler stays until one of the two starts, and the
-  // plugin's own client carries on. 0.21 and 0.22 have no such client, and keep the handler's open.
+  // A request ends after 30 seconds, and the lookup, approval and reload can each take longer. Paseo 0.23
+  // also closes a handler's client when it returns, so the handler stays until the conversation is read, and
+  // the plugin's own client carries on. 0.21 and 0.22 have no such client, and keep the handler's open.
   server.handle(applySessionEnv, async (input, { paseo }) => {
     let leave = () => {};
     const released = new Promise<void>((resolve) => { leave = resolve; });

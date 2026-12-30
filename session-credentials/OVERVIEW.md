@@ -4,7 +4,7 @@ Open **Credentials**, choose the variables you need, then select **Apply and rel
 
 ## Setup
 
-Use a macOS or Linux host with Paseo 0.21.1 or later, Git, the 1Password CLI, and a 1Password service account with vault read access. In **Settings → Plugins → Session Credentials**, add a connection (its token is saved in the macOS Keychain, or on Linux in an unencrypted file under `~/.config/session-credentials` that only your user can read), then add a project and choose its vault. A project's registered Git worktrees share its variables. Submodules and worktrees of a bare repository are not supported.
+Use a macOS or Linux host with Paseo 0.21.1 or later, Git, the 1Password CLI, and a 1Password service account with vault read access. In **Settings → Plugins → Session Credentials**, add a connection (its token is saved in the macOS Keychain, or on Linux in an unencrypted file under `~/.config/session-credentials` that only your user can read; keep those permissions if you restore it from a backup), then add a project and choose its vault. A project's registered Git worktrees share its variables. Submodules and worktrees of a bare repository are not supported.
 
 - **Add from 1Password** lists the vault's items and fields. Each variable starts with the field's name; change **Name in agent** if your tools expect another one.
 - **Import .env** saves pasted values as one new item in the project's vault, then adds the variables. It uses your own 1Password account through the desktop app and may ask for your approval, so the service account can stay read-only.

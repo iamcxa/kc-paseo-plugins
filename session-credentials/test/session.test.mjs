@@ -10,7 +10,7 @@ const { registerSessionCredentials } = await import("../server/session-credentia
 const AGENT = "agent-1";
 const scope = { agentId: AGENT, workspaceId: "workspace-1" };
 const secrets = { "op://dev/app/A": "value-a", "op://dev/app/B": "value-b" };
-let project, agent, hooks, rpc, approve, reload, server;
+let project, agent, hooks, rpc, approve, reload, server, lookup;
 
 const open = (changes = {}, signal = new AbortController().signal) => hooks["agent.open.before"]({
   request: {
@@ -80,7 +80,8 @@ beforeEach(() => {
     addHook: (name, handler) => { hooks[name] = handler; },
     handle: ({ name }, handler) => { rpc[name] = handler; },
   };
-  registerSessionCredentials(server, async () => project);
+  lookup = async () => project;
+  registerSessionCredentials(server, () => lookup());
   answer(({ file, args }) => {
     if (file === "/usr/bin/osascript") return approve();
     if (file === "/usr/bin/security") return "ops_token\n";
@@ -401,6 +402,22 @@ test("the apply request answers before the reload finishes", async () => {
   const { id } = await call("session.env.apply", { ...scope, names: [], revision: (await status()).revision });
   assert.equal(rpc["session.env.status"]({ id }).result, null);
   release.resolve();
+});
+
+// The project lookup runs git, which can take longer than a request may.
+test("the apply request answers before the project lookup finishes", async () => {
+  const { revision } = await status();
+  const release = deferred();
+  lookup = async () => { await release.promise; return project; };
+  const { id } = await call("session.env.apply", { ...scope, names: ["A"], revision });
+  assert.equal(rpc["session.env.status"]({ id }).result, null);
+  assert.equal(windows().length, 0);
+  release.resolve();
+  for (;;) {
+    const { result } = rpc["session.env.status"]({ id });
+    if (result) return assert.equal(result, "applied");
+    await new Promise(setImmediate);
+  }
 });
 
 // Paseo 0.21 and 0.22 give a plugin no client of its own, and leave the handler's client open.
