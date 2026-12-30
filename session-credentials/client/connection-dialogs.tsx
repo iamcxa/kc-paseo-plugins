@@ -46,7 +46,7 @@ export function TokenDialog({ connection, connections, onSaved, onClose }: {
         <Field label="Connection name" value={name} onChangeText={setName} placeholder="Connection name, such as shop-dev-read" />
       )}
       <Field label="Service account token" value={token} onChangeText={setToken} secureTextEntry placeholder="Service account token (ops_…)" />
-      <Note>Stored in the macOS Keychain on this Paseo host. Read access to the vault is enough.</Note>
+      <Note>Saved on this Paseo host: in the Keychain on macOS, in a file only your user can read on Linux. Read access to the vault is enough.</Note>
       {connection ? null : (
         <ExternalLink href="https://developer.1password.com/docs/service-accounts/get-started">How to create a service account</ExternalLink>
       )}

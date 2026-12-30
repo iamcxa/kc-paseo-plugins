@@ -72,6 +72,13 @@ export const checkField = defineRpc({
 const sessionScope = z.object({ agentId: text, workspaceId: text });
 export type SessionScope = z.output<typeof sessionScope>;
 
+/** The line the plugin adds to a conversation after a reload. */
+export const credentialsMarker = {
+  kind: "credentials",
+  version: 1,
+  data: z.object({ names: z.array(variableName), failed: z.array(variableName) }),
+};
+
 export const sessionEnv = defineRpc({
   name: "session.env",
   input: sessionScope,
@@ -84,13 +91,21 @@ export const sessionEnv = defineRpc({
     approved: z.array(variableName),
     revision: z.string().nullable(),
     busy: z.boolean(),
+    /** What Paseo's screen shows before an added credential loads. Null where the host cannot apply. */
+    confirm: z.object({
+      title: z.string(),
+      serviceAccount: z.string(),
+      variables: z.array(variable),
+      /** The host asks for Touch ID after Allow. */
+      touchId: z.boolean(),
+    }).nullable(),
   }),
 });
 export type SessionCredentials = z.output<typeof sessionEnv.output>;
 
 export const applySessionEnv = defineRpc({
   name: "session.env.apply",
-  input: sessionScope.extend({ names: z.array(variableName), revision: text }),
+  input: sessionScope.extend({ names: z.array(variableName), revision: text, confirmed: z.boolean().optional() }),
   output: job,
 });
 
